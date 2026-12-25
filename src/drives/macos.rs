@@ -59,7 +59,10 @@ fn numbers(ioreg: &[u8]) -> HashMap<String, u64> {
 }
 
 pub fn list() -> Result<Vec<Drive>, String> {
-    let all = told(&["list", "-plist", "physical"])?;
+    // The tests use a disk that is made of a file.
+    let physical = (!cfg!(test)).then_some("physical");
+    let words: Vec<&str> = ["list", "-plist"].into_iter().chain(physical).collect();
+    let all = told(&words)?;
     let disks = all
         .get("AllDisksAndPartitions")
         .and_then(Value::as_array)

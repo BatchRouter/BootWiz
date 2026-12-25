@@ -465,4 +465,43 @@ mod tests {
         fs::write(folder.path().join("a b.iso.sha256"), sum).unwrap();
         assert_eq!(promised(&image).as_deref(), Some(sum));
     }
+
+    /// All the way through the system: `tests/real-disk.py` makes a disk out
+    /// of a file for this, and looks at the file afterwards.
+    #[test]
+    #[ignore = "erases the disk that BOOTWIZ_TEST_DISK names"]
+    fn a_real_disk_is_emptied_and_written() {
+        let named = |name: &str| std::env::var(name).unwrap();
+        let id = named("BOOTWIZ_TEST_DISK");
+        let find = |label: &str| {
+            for _ in 0..30 {
+                let drives = drives::list().unwrap();
+                let drive = drives.into_iter().find(|drive| drive.id == id);
+                if let Some(drive) = drive
+                    && drive.holds.iter().any(|held| held.contains(label))
+                {
+                    return drive;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            panic!("no {label} on {id}: {:?}", drives::list());
+        };
+        let run = |job: Job, drive: &Drive| {
+            println!("{job:?} on {drive:?}");
+            assert!(drive.size < 1 << 30, "too large to be the test disk");
+            run(&job, drive, &Control::default(), &AtomicBool::new(false)).unwrap()
+        };
+        let kind = Kind::ExFat;
+        let label = "EMPTIED".to_owned();
+        run(Job::Empty { kind, label }, &find("HOLIDAY"));
+        // The system itself has to find the new volume.
+        let drive = find("EMPTIED");
+        let image = crate::image::open(Path::new(&named("BOOTWIZ_TEST_IMAGE"))).unwrap();
+        let job = Job::Write {
+            image: Box::new(image),
+            answers: Answers::default(),
+            check: true,
+        };
+        println!("can be pulled out: {}", run(job, &drive));
+    }
 }

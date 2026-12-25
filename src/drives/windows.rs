@@ -17,9 +17,10 @@ use windows_sys::Win32::Foundation::{
     INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    BusTypeUsb, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_NO_BUFFERING, FILE_FLAG_WRITE_THROUGH,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
-    GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND, SECURITY_IDENTIFICATION,
+    BusTypeFileBackedVirtual, BusTypeUsb, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_NO_BUFFERING,
+    FILE_FLAG_WRITE_THROUGH, FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW,
+    FindVolumeClose, GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND,
+    SECURITY_IDENTIFICATION,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
@@ -328,7 +329,9 @@ pub fn list() -> Result<Vec<Drive>, String> {
             continue;
         };
         // A card in a reader is removable. Memory that is built in is not.
-        if !(removable || bus == BusTypeUsb) {
+        // The tests use a disk that is made of a file.
+        let made_of_a_file = cfg!(test) && bus == BusTypeFileBackedVirtual;
+        if !(removable || bus == BusTypeUsb || made_of_a_file) {
             continue;
         }
         let size = size_of_disk(&file);
