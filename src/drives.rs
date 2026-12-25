@@ -6,10 +6,10 @@
 mod system;
 
 pub use system::finish;
-#[cfg(windows)]
-pub use system::helper;
 #[cfg(all(test, target_os = "linux"))]
 pub use system::stand_in;
+#[cfg(windows)]
+pub use system::{helper, look_again};
 
 use crate::stick::Stick;
 

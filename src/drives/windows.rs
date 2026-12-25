@@ -632,12 +632,15 @@ fn open_for(stick: &str, write: bool, asker: &str) -> Result<String, String> {
     Ok(answer)
 }
 
+/// Windows keeps the old partitions in mind until it is asked to look again.
+/// Says whether the stick is still there.
+pub fn look_again(drive: &Drive) -> bool {
+    let file = device(&format!(r"\\.\PhysicalDrive{}", drive.id), false, false, 0);
+    file.map(|file| control(&file, IOCTL_DISK_UPDATE_PROPERTIES))
+        .is_ok()
+}
+
 pub fn finish(drive: &Drive) -> bool {
-    let Ok(file) = device(&format!(r"\\.\PhysicalDrive{}", drive.id), false, false, 0) else {
-        return true;
-    };
-    control(&file, IOCTL_DISK_UPDATE_PROPERTIES);
-    drop(file);
     std::thread::sleep(Duration::from_secs(2));
     // A volume with a letter can be ejected without special rights.
     let number = drive.id.parse().ok();

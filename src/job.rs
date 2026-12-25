@@ -222,6 +222,11 @@ pub fn run(
     };
     work(job, &stick, control)?;
     drop(stick);
+    #[cfg(windows)]
+    if writes && !drives::look_again(drive) {
+        // It was pulled out after the last byte.
+        return Ok(matches!(job, Job::Write { .. }));
+    }
     // An empty stick stays, because it is for using now.
     Ok(matches!(job, Job::Write { .. }) && drives::finish(drive))
 }

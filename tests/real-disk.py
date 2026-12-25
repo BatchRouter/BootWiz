@@ -56,7 +56,16 @@ def main():
     image.write_bytes(os.urandom(40 * MIB + 512))
     file, disk = attach(folder)
     os.environ.update(BOOTWIZ_TEST_DISK=disk, BOOTWIZ_TEST_IMAGE=str(image))
-    run("cargo", "test", "--locked", "a_real_disk", "--", "--ignored", "--nocapture")
+    try:
+        run("cargo", "test", "--locked", "a_real_disk", "--", "--ignored", "--nocapture")
+    except subprocess.CalledProcessError:
+        if sys.platform == "win32":
+            see = f"Get-Partition -DiskNumber {disk} | Format-List; Get-Partition -DiskNumber {disk} | Get-Volume | Format-List"
+            see += f"; Get-Partition -DiskNumber {disk} | ForEach-Object {{ chkdsk ($_.DriveLetter + ':') }}"
+            subprocess.run(["powershell", "-NoProfile", "-Command", see])
+        else:
+            subprocess.run(["diskutil", "list", disk])
+        raise
     if sys.platform == "darwin":
         attached = plistlib.loads(output("hdiutil", "info", "-plist"))["images"]
         assert not any(Path(one["image-path"]).name == file.name for one in attached), "not ejected"
