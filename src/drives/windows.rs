@@ -17,9 +17,9 @@ use windows_sys::Win32::Foundation::{
     INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    BusTypeMmc, BusTypeSd, BusTypeUsb, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_NO_BUFFERING,
-    FILE_FLAG_WRITE_THROUGH, FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW,
-    FindVolumeClose, GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND,
+    BusTypeUsb, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_NO_BUFFERING, FILE_FLAG_WRITE_THROUGH,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
+    GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
@@ -274,7 +274,8 @@ pub fn list() -> Result<Vec<Drive>, String> {
         let Some((bus, removable, name, serial)) = about(&file) else {
             continue;
         };
-        if !(removable || [BusTypeUsb, BusTypeSd, BusTypeMmc].contains(&bus)) {
+        // A card in a reader is removable. Memory that is built in is not.
+        if !(removable || bus == BusTypeUsb) {
             continue;
         }
         let size = size_of_disk(&file);

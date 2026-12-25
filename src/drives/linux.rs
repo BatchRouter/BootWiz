@@ -208,7 +208,9 @@ pub fn list() -> Result<Vec<Drive>, String> {
         };
         let bus: String = fact(drive, "ConnectionBus").unwrap_or_default();
         let flag = |name| fact::<bool>(drive, name).unwrap_or(false);
-        if flag("Optical") || !(matches!(bus.as_str(), "usb" | "sdio") || flag("Removable")) {
+        // A card in a reader is removable. Memory that is built in is not, even
+        // when both are on the same kind of connection.
+        if flag("Optical") || !(bus == "usb" || flag("Removable")) {
             continue;
         }
         let blocks = disks.blocks(at);
@@ -605,6 +607,22 @@ mod tests {
                 assert_eq!((state.opened.len(), state.unmounted), (time, time - 1));
             }
         }
+    }
+
+    #[test]
+    fn memory_that_is_built_in_is_not_offered() {
+        let one = file(8 << 20);
+        let kind = |bus: &'static str, removable: bool| {
+            let mut fake = Fake::new(one.path(), bus);
+            fake.drive.retain(|(name, _)| *name != "ConnectionBus");
+            fake.drive.push(("ConnectionBus", bus.into()));
+            fake.drive.push(("Removable", removable.into()));
+            let _system = System::start(vec![fake]);
+            drives::list().unwrap().len()
+        };
+        // The second is the card reader of a laptop.
+        assert_eq!((kind("sdio", false), kind("sdio", true)), (0, 1));
+        assert_eq!((kind("usb", true), kind("", false)), (1, 0));
     }
 
     #[test]
