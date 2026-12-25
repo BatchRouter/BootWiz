@@ -1,0 +1,56 @@
+[package]
+name = "bootwiz"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Puts disk images and Windows installers on USB sticks and SD cards on Windows, Linux and macOS"
+license = "Apache-2.0"
+authors = ["BatchRouter"]
+repository = "https://github.com/BatchRouter/BootWiz"
+readme = "README.md"
+keywords = ["desktop", "usb", "iso", "boot"]
+publish = false
+
+[workspace]
+
+[dependencies]
+eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "64a64f0e54f3116f135537630ad5cd6723163912" }
+bzip2 = "0.6"
+flate2 = "1.1"
+lzma-rust2 = "0.27"
+rfd = "0.17.2"
+ruzstd = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "net"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.34.3", default-features = false, features = ["wayland", "x11"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO",
+    "Win32_System_Ioctl", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
+[profile.release]
+strip = "symbols"
+
+# Keeps the scale of the screen on Linux. See third-party/README.md in CoreWiz.
+[patch.crates-io]
+winit = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "64a64f0e54f3116f135537630ad5cd6723163912" }
