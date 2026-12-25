@@ -13,6 +13,7 @@ from pathlib import Path
 
 MIB = 1 << 20
 SIZE = 256 * MIB
+CHANCE = SIZE - 60 * MIB
 
 
 def run(*words, **more):
@@ -30,21 +31,37 @@ def diskpart(folder, *lines):
     run("diskpart", "/s", str(script))
 
 
-def copy(file, image):
-    """An image with a volume that the system knows, and chance bytes where the volume is empty."""
+def copy(file, image, known):
+    """An image with a volume, and chance bytes where the volume is empty.
+
+    A volume that is not `known` is marked as one of Linux, so macOS does not mount it.
+    """
     with file.open("rb") as old, image.open("wb") as new:
         new.write(old.read(SIZE))
-        new.seek(SIZE - 60 * MIB)
+        new.seek(CHANCE)
         new.write(os.urandom(40 * MIB))
+        if not known:
+            new.seek(446 + 4)
+            new.write(b"\x83")
 
 
-def attach(folder, image):
+def changed(before, after):
+    """The sectors that differ, with the text that is in them now."""
+    places = [at for at in range(0, len(before), 512) if before[at : at + 512] != after[at : at + 512]]
+    for at in places[:40]:
+        text = "".join(chr(byte) if 32 < byte < 127 else " " for byte in after[at : at + 512])
+        print(f"  changed at {at}: {' '.join(text.split())[:100]}")
+    print(f"{len(places)} of {len(before) // 512} sectors differ.")
+    return places
+
+
+def attach(folder, image, known):
     """The file, and what the system calls the disk that is made of it."""
     if sys.platform == "darwin":
         file = folder / "stick.dmg"
         kind = ("-size", "256m", "-fs", "MS-DOS", "-layout", "MBRSPUD", "-volname", "HOLIDAY")
         run("hdiutil", "create", *kind, str(file))
-        copy(file, image)
+        copy(file, image, known)
         parts = plistlib.loads(output("hdiutil", "attach", "-plist", str(file)))["system-entities"]
         return file, min((part["dev-entry"] for part in parts), key=len).removeprefix("/dev/")
     file = folder / "stick.vhd"
@@ -57,16 +74,16 @@ def attach(folder, image):
         "assign",
         "detach vdisk",
     )
-    copy(file, image)
+    copy(file, image, known)
     diskpart(folder, f'select vdisk file="{file}"', "attach vdisk")
     ask = f"(Get-DiskImage -ImagePath '{file}').Number"
     return file, output("powershell", "-NoProfile", "-Command", ask).decode().strip()
 
 
-def main():
+def main(known):
     folder = Path(tempfile.mkdtemp())
     image = folder / "image.img"
-    file, disk = attach(folder, image)
+    file, disk = attach(folder, image, known)
     os.environ.update(BOOTWIZ_TEST_DISK=disk, BOOTWIZ_TEST_IMAGE=str(image))
     try:
         run("cargo", "test", "--locked", "a_real_disk", "--", "--ignored", "--nocapture")
@@ -85,8 +102,16 @@ def main():
         # An ejected one is detached already.
         subprocess.run(["powershell", "-NoProfile", "-Command", f"Dismount-DiskImage '{file}'"])
     with file.open("rb") as written:
-        assert written.read(image.stat().st_size) == image.read_bytes(), "not like the image"
+        places = changed(image.read_bytes(), written.read(image.stat().st_size))
+    if sys.platform == "darwin" and known:
+        # macOS mounts the new volume until it is ejected and keeps notes of its own on it.
+        last = places[-1] if places else 0
+        assert 0 not in places and last < CHANCE and len(places) < 200, "more than macOS's own notes"
+    else:
+        assert not places, "not like the image"
     print("The disk is like the image.")
 
 
-main()
+main(known=True)
+if sys.platform == "darwin":
+    main(known=False)
