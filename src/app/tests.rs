@@ -145,6 +145,32 @@ fn a_wrong_checksum_stops_it() {
 }
 
 #[test]
+fn nothing_is_written_before_the_checksum_is_right() {
+    let mut window = window(&disk());
+    let writer = &mut window.writer;
+    writer.picked.insert("/none/a".into());
+    // Other kinds of checksums, half of one, and one with words around it.
+    let half = "a".repeat(63);
+    let words = format!("sha256:{}", "a".repeat(64));
+    for wrong in ["a".repeat(128), "a".repeat(40), half, words, "ä".repeat(32)] {
+        writer.sum.wanted = wrong;
+        assert!(writer.missing().unwrap().contains("not a whole SHA-256"));
+    }
+    writer.sum.wanted = "a".repeat(64);
+    assert!(writer.missing().unwrap().contains("not known yet"));
+    writer.sum.running = true;
+    assert!(writer.missing().unwrap().contains("Wait"));
+    writer.go();
+    assert!(!writer.asking);
+    writer.sum.running = false;
+    writer.sum.found = Some(Ok("A".repeat(64)));
+    assert_eq!(writer.missing(), None);
+    // Without a checksum there is nothing to compare.
+    (writer.sum.wanted, writer.sum.found) = (String::new(), None);
+    assert_eq!(writer.missing(), None);
+}
+
+#[test]
 fn a_stick_that_is_gone_is_told() {
     let mut window = window(&disk());
     window.writer.picked.insert("/none/a".into());

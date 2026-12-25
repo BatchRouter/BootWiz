@@ -292,8 +292,26 @@ impl Writer {
             let Some(image) = &self.image else {
                 return Some("Choose an image first.".into());
             };
-            if self.matches() == Some(false) {
-                return Some("The image is not what it should be. Download it again.".into());
+            if self.sum.running {
+                return Some("Wait until the download is checked.".into());
+            }
+            let wanted = self.sum.wanted.trim();
+            if !wanted.is_empty() {
+                if wanted.len() != 64 || !wanted.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                    return Some(
+                        "The checksum is not a whole SHA-256, which has 64 letters and digits."
+                            .into(),
+                    );
+                }
+                match self.matches() {
+                    Some(true) => {}
+                    Some(false) => {
+                        return Some(
+                            "The image is not what it should be. Download it again.".into(),
+                        );
+                    }
+                    None => return Some("The checksum of the image is not known yet.".into()),
+                }
             }
             if let Some(problem) = self
                 .answers
