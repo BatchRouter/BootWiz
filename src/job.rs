@@ -1,7 +1,7 @@
 //! What can be done with a stick, from the choices in the window to the bytes.
 
 use std::fs::{self, File};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -151,9 +151,20 @@ pub fn work(job: &Job, stick: &Stick, control: &Control) -> Result<(), String> {
         }
         Job::Save { to, all } => {
             let len = if *all { stick.size } else { stick.used()? };
+            let packed = to
+                .extension()
+                .is_some_and(|ending| ending.eq_ignore_ascii_case("gz"));
             // It gets its name when it is complete.
             let part = to.with_added_extension("part");
-            let result = save(stick, len, &part, to, control);
+            let file = File::create_new(&part).map_err(|error| match error.kind() {
+                ErrorKind::AlreadyExists => format!(
+                    "There is already a file called {}. Move it away or choose another name.",
+                    part.display()
+                ),
+                _ => unwritten(error),
+            })?;
+            let result = save(stick, len, packed, file, control)
+                .and_then(|()| fs::rename(&part, to).map_err(unwritten));
             if result.is_err() {
                 let _ = fs::remove_file(&part);
             }
@@ -162,28 +173,28 @@ pub fn work(job: &Job, stick: &Stick, control: &Control) -> Result<(), String> {
     }
 }
 
-fn save(stick: &Stick, len: u64, part: &Path, to: &Path, control: &Control) -> Result<(), String> {
-    let failed = |error: std::io::Error| format!("The file could not be written ({error}).");
-    let file = File::options()
-        .write(true)
-        .create_new(true)
-        .open(part)
-        .map_err(failed)?;
+fn unwritten(error: std::io::Error) -> String {
+    format!("The file could not be written ({error}).")
+}
+
+fn save(
+    stick: &Stick,
+    len: u64,
+    packed: bool,
+    file: File,
+    control: &Control,
+) -> Result<(), String> {
     let mut file = BufWriter::new(file);
-    if to
-        .extension()
-        .is_some_and(|ending| ending.eq_ignore_ascii_case("gz"))
-    {
+    if packed {
         let mut packed = flate2::write::GzEncoder::new(&mut file, flate2::Compression::fast());
         stick.save(len, &mut packed, control)?;
-        packed.finish().map_err(failed)?;
+        packed.finish().map_err(unwritten)?;
     } else {
         stick.save(len, &mut file, control)?;
     }
     file.flush()
         .and_then(|()| file.get_ref().sync_all())
-        .map_err(failed)?;
-    fs::rename(part, to).map_err(failed)
+        .map_err(unwritten)
 }
 
 /// The system asks for permission for one stick at a time.
@@ -420,6 +431,13 @@ mod tests {
             STOPPED
         );
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+        // A file that somebody else made is left alone.
+        let other = folder.path().join("c.img.part");
+        fs::write(&other, "mine").unwrap();
+        let to = folder.path().join("c.img");
+        let said = work(&Job::Save { to, all: true }, &first, &Control::default()).unwrap_err();
+        assert!(said.contains("c.img.part"), "{said}");
+        assert_eq!(fs::read(&other).unwrap(), b"mine");
     }
 
     #[test]
