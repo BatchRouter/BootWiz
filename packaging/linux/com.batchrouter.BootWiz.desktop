@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=BootWiz
-Comment=Write disk images to USB sticks and memory cards
-Exec=bootwiz
-Icon=com.batchrouter.BootWiz
-Terminal=false
-Categories=System;

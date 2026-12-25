@@ -1,0 +1,25 @@
+# What BuildWiz needs to know about BootWiz. All settings:
+# https://github.com/BatchRouter/BuildWiz#settings
+name = "BootWiz"
+id = "com.batchrouter.BootWiz"
+publisher = "BatchRouter <hello@batchrouter.com>"
+publisher-url = "https://batchrouter.com"
+git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/CopyWiz"]
+summary = "Write disk images to USB sticks and memory cards"
+description = """
+BootWiz writes Linux, Windows and Raspberry Pi images to USB sticks and
+memory cards, and reads them back to check them."""
+
+[linux]
+categories = "System;"
+section = "admin"
+needs = ["udisks2"]
+
+[windows]
+# Never change it: an update finds the installed copy by this id.
+id = "AFDB706C-AF4A-4201-965F-495AFC94B56D"
+
+[test]
+# Empties and writes a disk that is made of a file.
+windows = ["python3 tests/real-disk.py"]
+macos = ["python3 tests/real-disk.py"]
