@@ -136,20 +136,16 @@ impl Writer {
         let modal = dialog(context, "bootwiz-erase").show(context, |ui| {
             ui.set_width(400.0);
             let title = match drives.as_slice() {
-                [one] => format!("Erase {}?", one.name),
+                [one] => format!("Erase {}?", one.called()),
                 many => format!("Erase {} sticks?", many.len()),
             };
             parts::heading(ui, &title);
             ui.add_space(6.0);
             for drive in &drives {
                 let size = wiz_ui::transfer::size(drive.size);
-                let holds = if drive.holds.is_empty() {
-                    "nothing that can be seen".into()
-                } else {
-                    drive.holds.join(", ")
-                };
-                let text = format!("{}, {size}. On it now: {holds}.", drive.name);
-                ui.add(egui::Label::new(text).wrap());
+                let (name, place, on_it) = (drive.called(), drive.place(), drive.on_it());
+                ui.add(egui::Label::new(format!("{name}, {size}. {on_it}.")).wrap());
+                ui.add(egui::Label::new(parts::muted(ui, place)).wrap());
             }
             ui.add_space(4.0);
             ui.add(egui::Label::new(parts::muted(ui, "This cannot be undone.")).wrap());

@@ -12,7 +12,7 @@ use rustix::fs::OFlags;
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-use super::{CHANGED, Drive, Found, still};
+use super::{CHANGED, Drive, Found, describe, still};
 use crate::stick::Stick;
 
 const SERVICE: &str = "org.freedesktop.UDisks2";
@@ -232,17 +232,14 @@ pub fn list() -> Result<Vec<Drive>, String> {
         };
         let holds = blocks
             .iter()
-            .filter(|(at, block)| {
-                disks.facts(at, "Filesystem").is_some()
-                    || fact::<String>(block, "IdUsage").as_deref() == Some("crypto")
-            })
-            .map(|(_, block)| {
+            .filter_map(|(at, block)| {
+                let kind: String = fact(block, "IdType").unwrap_or_default();
                 let label: String = fact(block, "IdLabel").unwrap_or_default();
-                if label.is_empty() {
-                    fact::<String>(block, "IdType").unwrap_or_default()
-                } else {
-                    label
-                }
+                // The whole stick has no kind when there are partitions, and
+                // neither has a partition that only holds others.
+                let part = disks.facts(at, "Partition");
+                let empty = part.is_none_or(|part| fact(part, "IsContainer").unwrap_or(false));
+                (!(kind.is_empty() && empty)).then(|| describe(&label, &kind))
             })
             .collect();
         drives.push(Drive {
@@ -623,6 +620,23 @@ mod tests {
         // The second is the card reader of a laptop.
         assert_eq!((kind("sdio", false), kind("sdio", true)), (0, 1));
         assert_eq!((kind("usb", true), kind("", false)), (1, 0));
+    }
+
+    #[test]
+    fn everything_on_a_stick_is_named() {
+        let one = file(8 << 20);
+        let mut stick = Fake::new(one.path(), "A");
+        let _system = System::start(vec![stick.clone()]);
+        assert!(drives::list().unwrap()[0].holds.is_empty());
+        drop(_system);
+        stick.partitions = vec![
+            vec![("IdType", "exfat".into()), ("IdLabel", "Photos".into())],
+            vec![("IdType", "LVM2_member".into()), ("IdUsage", "raid".into())],
+            vec![],
+        ];
+        let _system = System::start(vec![stick]);
+        let holds = &drives::list().unwrap()[0].holds;
+        assert_eq!(holds[..], ["Photos (exfat)", "LVM2_member", "unknown"]);
     }
 
     #[test]

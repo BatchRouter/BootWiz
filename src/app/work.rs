@@ -16,7 +16,7 @@ impl Writer {
         let task = self.task;
         for (at, working) in self.working.iter_mut().enumerate() {
             let control = &working.control;
-            let name = &working.drive.name;
+            let name = working.drive.called();
             if let Some(result) = &working.result {
                 ended(ui, task, name, result);
                 continue;

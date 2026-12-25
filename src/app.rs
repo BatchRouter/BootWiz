@@ -322,7 +322,7 @@ impl Writer {
             }
             let need = job::need(image).unwrap_or(image.len);
             if let Some(small) = drives.iter().find(|drive| drive.size < need) {
-                return Some(format!("{} is too small for this image.", small.name));
+                return Some(format!("{} is too small for this image.", small.called()));
             }
         }
         if drives.is_empty() {
@@ -333,7 +333,7 @@ impl Writer {
         {
             return Some(format!(
                 "{} is locked. Look for a small switch on its side.",
-                locked.name
+                locked.called()
             ));
         }
         None
@@ -419,7 +419,9 @@ impl Writer {
         let name = self
             .chosen_drives()
             .first()
-            .map_or("Stick".into(), |drive| drive.name.replace(['/', '\\'], "-"));
+            .map_or("Stick".into(), |drive| {
+                drive.called().replace(['/', '\\'], "-")
+            });
         let dialog = rfd::FileDialog::new()
             .set_file_name(format!("{name}.img.gz"))
             .add_filter("Packed image", &["gz"])

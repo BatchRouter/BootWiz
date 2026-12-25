@@ -405,7 +405,7 @@ fn stick(ui: &mut Ui, drive: &Drive, picked: bool, need: Option<u64>) -> bool {
             WidgetType::Checkbox,
             true,
             picked,
-            format!("{} {size}", drive.name),
+            format!("{} {size}, {}", drive.called(), drive.place()),
         )
     });
     let painter = ui.painter();
@@ -476,20 +476,15 @@ fn stick(ui: &mut Ui, drive: &Drive, picked: bool, need: Option<u64>) -> bool {
     );
     lines.style_mut().interaction.selectable_labels = false;
     lines.spacing_mut().item_spacing.y = 2.0;
-    let name = if drive.name.is_empty() {
-        "Stick"
-    } else {
-        &drive.name
-    };
-    parts::one_line(&mut lines, parts::strong(ui, &format!("{name}, {size}")));
+    let name = drive.called();
+    parts::one_line(&mut lines, parts::strong(ui, &format!("{name}, {size}")))
+        .on_hover_text(drive.place());
     let now = if small {
         "Too small for this image".into()
     } else if drive.read_only {
         "Locked".into()
-    } else if drive.holds.is_empty() {
-        "Nothing on it that can be seen".into()
     } else {
-        format!("On it now: {}", drive.holds.join(", "))
+        drive.on_it()
     };
     parts::one_line(&mut lines, parts::muted(ui, now));
     if picked {

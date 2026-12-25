@@ -26,7 +26,7 @@ pub struct Drive {
     /// Another one each time a stick is plugged in, where the system tells.
     pub session: String,
     pub size: u64,
-    /// The names of what is on it now.
+    /// The name and the kind of everything that is on it now.
     pub holds: Vec<String>,
     pub read_only: bool,
 }
@@ -35,6 +35,42 @@ impl Drive {
     /// Whether it may be somebody's backup disk.
     pub fn large(&self) -> bool {
         self.size > LARGE
+    }
+
+    /// What to call it in the window.
+    pub fn called(&self) -> &str {
+        if self.name.is_empty() {
+            "Stick without a name"
+        } else {
+            &self.name
+        }
+    }
+
+    /// Tells two sticks of the same kind apart.
+    pub fn place(&self) -> String {
+        let id = if cfg!(windows) {
+            format!("Disk {}", self.id)
+        } else {
+            let name = self.id.trim_start_matches("/dev/");
+            format!("/dev/{name}")
+        };
+        let mut end: Vec<char> = self.serial.chars().rev().take(6).collect();
+        end.reverse();
+        if end.is_empty() {
+            format!("{id}, no serial number")
+        } else {
+            let end: String = end.into_iter().collect();
+            format!("{id}, serial number ends with {end}")
+        }
+    }
+
+    /// In words, for the question before it is erased.
+    pub fn on_it(&self) -> String {
+        if self.holds.is_empty() {
+            "Nothing on it that can be seen".into()
+        } else {
+            format!("On it now: {}", self.holds.join(", "))
+        }
     }
 
     /// Whether it is the same stick, not only one in the same place. What is
@@ -56,6 +92,16 @@ impl Drive {
 
 const CHANGED: &str =
     "The stick is not the one you chose any more, so nothing was changed. Choose it again.";
+
+/// One line for something that is on a stick.
+fn describe(name: &str, kind: &str) -> String {
+    let kind = if kind.is_empty() { "unknown" } else { kind };
+    if name.is_empty() {
+        kind.to_owned()
+    } else {
+        format!("{name} ({kind})")
+    }
+}
 
 /// A stick that was chosen and is still there.
 pub struct Found {
@@ -111,10 +157,33 @@ fn still(drive: &Drive) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn two_sticks_of_the_same_kind_look_different() {
+        let mut one = Drive {
+            id: "7".into(),
+            name: String::new(),
+            serial: "4C530001230815".into(),
+            session: String::new(),
+            size: 1,
+            holds: vec![],
+            read_only: false,
+        };
+        assert_eq!(one.called(), "Stick without a name");
+        let place = if cfg!(windows) { "Disk 7" } else { "/dev/7" };
+        let wanted = format!("{place}, serial number ends with 230815");
+        assert_eq!(one.place(), wanted);
+        one.serial.clear();
+        assert_eq!(one.place(), format!("{place}, no serial number"));
+        one.holds = vec![describe("Photos", "exfat"), describe("", "")];
+        assert_eq!(one.on_it(), "On it now: Photos (exfat), unknown");
+    }
+
     /// Prints what is there. It opens nothing.
     #[test]
     fn listing_works_here() {
-        match super::list() {
+        match list() {
             Ok(drives) => drives.iter().for_each(|drive| println!("{drive:?}")),
             Err(problem) => println!("{problem}"),
         }

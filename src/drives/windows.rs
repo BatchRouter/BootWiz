@@ -23,12 +23,14 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
-    DISK_GEOMETRY_EX, FSCTL_ALLOW_EXTENDED_DASD_IO, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME,
-    GET_LENGTH_INFORMATION, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_GET_LENGTH_INFO,
+    DISK_GEOMETRY_EX, DRIVE_LAYOUT_INFORMATION_EX, FSCTL_ALLOW_EXTENDED_DASD_IO,
+    FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, GET_LENGTH_INFORMATION,
+    IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, IOCTL_DISK_GET_LENGTH_INFO,
     IOCTL_DISK_IS_WRITABLE, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_CHECK_VERIFY2,
     IOCTL_STORAGE_EJECT_MEDIA, IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY,
-    PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER,
-    STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+    PARTITION_INFORMATION_EX, PARTITION_STYLE_GPT, PARTITION_STYLE_MBR, PropertyStandardQuery,
+    STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
+    StorageDeviceProperty,
 };
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_REJECT_REMOTE_CLIENTS,
@@ -42,7 +44,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-use super::{CHANGED, Drive, Found, still};
+use super::{CHANGED, Drive, Found, describe, still};
 use crate::stick::Stick;
 
 const DISKS: u32 = 64;
@@ -201,14 +203,62 @@ fn volumes() -> Vec<(String, u32)> {
 }
 
 fn disk_of(volume: &str) -> Option<u32> {
-    number_of(&device(volume, false, false, 0).ok()?)
+    Some(number_of(&device(volume, false, false, 0).ok()?)?.0)
 }
 
-/// The number of the disk that this belongs to. None when it was pulled out.
-fn number_of(file: &File) -> Option<u32> {
+/// The numbers of the disk and the partition that this is. None when it was
+/// pulled out.
+fn number_of(file: &File) -> Option<(u32, u32)> {
     const DISK: u32 = 7;
     let number: STORAGE_DEVICE_NUMBER = ask(file, IOCTL_STORAGE_GET_DEVICE_NUMBER)?;
-    (number.DeviceType == DISK).then_some(number.DeviceNumber)
+    (number.DeviceType == DISK).then_some((number.DeviceNumber, number.PartitionNumber))
+}
+
+/// The number and the kind of each partition. Windows gives no letter to the
+/// ones it does not know.
+fn partitions(file: &File) -> Vec<(u32, String)> {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Layout {
+        first: DRIVE_LAYOUT_INFORMATION_EX,
+        more: [PARTITION_INFORMATION_EX; 127],
+    }
+    let Some(layout) = ask::<Layout>(file, IOCTL_DISK_GET_DRIVE_LAYOUT_EX) else {
+        return Vec::new();
+    };
+    layout
+        .first
+        .PartitionEntry
+        .iter()
+        .chain(&layout.more)
+        .take(layout.first.PartitionCount as usize)
+        .filter(|entry| entry.PartitionNumber > 0 && entry.PartitionLength > 0)
+        .filter_map(|entry| {
+            // SAFETY: the style says which of the two it is, and both are
+            // only numbers.
+            let kind = unsafe {
+                match entry.PartitionStyle {
+                    PARTITION_STYLE_MBR => u32::from(entry.Anonymous.Mbr.PartitionType),
+                    PARTITION_STYLE_GPT => entry.Anonymous.Gpt.PartitionType.data1,
+                    _ => return None,
+                }
+            };
+            Some((entry.PartitionNumber, kind_of(kind)))
+        })
+        .collect()
+}
+
+/// What a partition is for, by its number in the list of partitions or by the
+/// start of its long number in the newer kind of list.
+fn kind_of(number: u32) -> String {
+    match number {
+        0x83 | 0x0FC6_3DAF => "Linux".into(),
+        0x8E | 0xE6D6_D379 => "Linux LVM".into(),
+        0xFD | 0xA19D_880F => "Linux RAID".into(),
+        0xAF | 0x4846_5300 | 0x7C34_57EF => "Mac".into(),
+        0xEF | 0xC12A_7328 => "EFI".into(),
+        _ => format!("kind {number:X}"),
+    }
 }
 
 fn size_of_disk(file: &File) -> u64 {
@@ -218,7 +268,7 @@ fn size_of_disk(file: &File) -> u64 {
 
 /// Whether an open disk is this one. The disk itself is asked.
 fn is(file: &File, drive: &Drive) -> bool {
-    number_of(file).is_some_and(|number| number.to_string() == drive.id)
+    number_of(file).is_some_and(|(number, _)| number.to_string() == drive.id)
         && size_of_disk(file) == drive.size
         && about(file)
             .is_some_and(|(_, _, name, serial)| (&name, &serial) == (&drive.name, &drive.serial))
@@ -261,10 +311,13 @@ pub fn list() -> Result<Vec<Drive>, String> {
         .ok_or("The system's own disk was not found, so no drive is shown.")?;
     // SAFETY: only returns a number.
     let letters = unsafe { GetLogicalDrives() };
-    let letters: Vec<(char, u32)> = ('A'..='Z')
+    let letters: Vec<(char, (u32, u32))> = ('A'..='Z')
         .enumerate()
         .filter(|(at, _)| letters & (1 << at) != 0)
-        .filter_map(|(_, letter)| Some((letter, disk_of(&format!(r"\\.\{letter}:"))?)))
+        .filter_map(|(_, letter)| {
+            let volume = device(&format!(r"\\.\{letter}:"), false, false, 0).ok()?;
+            Some((letter, number_of(&volume)?))
+        })
         .collect();
     let mut drives = Vec::new();
     for number in (0..DISKS).filter(|number| *number != needed) {
@@ -279,14 +332,22 @@ pub fn list() -> Result<Vec<Drive>, String> {
             continue;
         }
         let size = size_of_disk(&file);
-        let holds =
-            letters
-                .iter()
-                .filter(|(_, disk)| *disk == number)
-                .map(|(letter, _)| match label(*letter) {
-                    Some(label) => format!("{label} ({letter}:)"),
-                    None => format!("{letter}:"),
-                });
+        let named: Vec<(char, u32)> = letters
+            .iter()
+            .filter(|(_, (disk, _))| *disk == number)
+            .map(|(letter, (_, part))| (*letter, *part))
+            .collect();
+        let others = partitions(&file)
+            .into_iter()
+            .filter(|(part, _)| !named.iter().any(|(_, known)| known == part))
+            .map(|(_, kind)| describe("", &kind));
+        let holds = named
+            .iter()
+            .map(|(letter, _)| {
+                let (label, kind) = volume(*letter);
+                describe(format!("{label} {letter}:").trim(), &kind)
+            })
+            .chain(others);
         drives.push(Drive {
             id: number.to_string(),
             name,
@@ -300,10 +361,12 @@ pub fn list() -> Result<Vec<Drive>, String> {
     Ok(drives)
 }
 
-fn label(letter: char) -> Option<String> {
-    let mut name = [0_u16; 64];
-    // SAFETY: the length says how much room there is, the rest is not wanted.
-    let found = unsafe {
+/// The name of a volume and the kind of its file system.
+fn volume(letter: char) -> (String, String) {
+    let (mut name, mut kind) = ([0_u16; 64], [0_u16; 64]);
+    // SAFETY: the lengths say how much room there is, the rest is not wanted.
+    // Without an answer both stay empty.
+    unsafe {
         GetVolumeInformationW(
             wide(format!(r"{letter}:\")).as_ptr(),
             name.as_mut_ptr(),
@@ -311,12 +374,15 @@ fn label(letter: char) -> Option<String> {
             null_mut(),
             null_mut(),
             null_mut(),
-            null_mut(),
-            0,
-        )
+            kind.as_mut_ptr(),
+            kind.len() as u32,
+        );
+    }
+    let text = |wide: &[u16]| {
+        let end = wide.iter().position(|letter| *letter == 0).unwrap_or(0);
+        String::from_utf16_lossy(&wide[..end])
     };
-    let end = name.iter().position(|letter| *letter == 0).unwrap_or(0);
-    (found != 0 && end > 0).then(|| String::from_utf16_lossy(&name[..end]))
+    (text(&name), text(&kind))
 }
 
 fn physical(drive: &Drive, write: bool) -> std::io::Result<File> {

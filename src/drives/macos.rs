@@ -14,7 +14,7 @@ use plist::{Dictionary, Value};
 use rustix::ioctl::{Getter, Opcode, ioctl, opcode};
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
 
-use super::{CHANGED, Drive, Found, still};
+use super::{CHANGED, Drive, Found, describe, still};
 use crate::stick::Stick;
 
 fn diskutil(arguments: &[&str]) -> Result<Vec<u8>, String> {
@@ -122,13 +122,13 @@ pub fn list() -> Result<Vec<Drive>, String> {
                 .unwrap_or(0),
             holds: parts
                 .iter()
-                .filter_map(|part| {
-                    Some(
-                        part.as_dictionary()?
-                            .get("VolumeName")?
-                            .as_string()?
-                            .to_owned(),
-                    )
+                .filter_map(Value::as_dictionary)
+                // Without partitions, the disk itself can have a name.
+                .chain(Some(disk).filter(|disk| disk.contains_key("VolumeName")))
+                .map(|part| {
+                    let text = |name| part.get(name).and_then(Value::as_string);
+                    let kind = text("Content").unwrap_or_default();
+                    describe(text("VolumeName").unwrap_or_default(), kind)
                 })
                 .collect(),
             read_only: !facts
