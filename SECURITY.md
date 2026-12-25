@@ -9,7 +9,7 @@ Say what you did, what happened and which version you used.
 ## What BootWiz protects
 
 * It runs without administrator rights. The system opens only the stick you chose, after asking you.
-* It looks again right before writing. If another stick took the place of the one you chose, it stops.
+* It looks again when the stick is open, after the system asked for your permission and before it changes anything. If another stick took the place of the one you chose, it stops.
 * It does not list disks that the system runs from.
 * It reads what it wrote and compares it.
 * It uses no network.

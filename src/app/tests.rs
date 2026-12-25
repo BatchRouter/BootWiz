@@ -16,6 +16,7 @@ fn stick(id: &str, size: u64) -> Drive {
         id: format!("/none/{id}"),
         name,
         serial,
+        session: String::new(),
         size,
         holds: vec!["Photos".into()],
         read_only: false,
@@ -172,6 +173,9 @@ fn nothing_is_written_before_the_checksum_is_right() {
 
 #[test]
 fn a_stick_that_is_gone_is_told() {
+    // Build servers have no list of drives, so this test brings one.
+    #[cfg(target_os = "linux")]
+    let _system = drives::stand_in::System::start(vec![]);
     let mut window = window(&disk());
     window.writer.picked.insert("/none/a".into());
     let job = window.writer.job().unwrap();

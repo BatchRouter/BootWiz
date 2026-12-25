@@ -209,12 +209,14 @@ pub fn run(
 ) -> Result<bool, String> {
     let writes = !matches!(job, Job::Save { .. });
     let stick = {
+        // From here on, another stick in its place is noticed.
+        let found = drives::find(drive, writes)?;
         let _one = ASKING.lock();
         if control.stop.load(Relaxed) {
             return Err(STOPPED.into());
         }
         asking.store(true, Relaxed);
-        let stick = drives::open(drive, writes);
+        let stick = drives::open(&found, writes);
         asking.store(false, Relaxed);
         stick?
     };

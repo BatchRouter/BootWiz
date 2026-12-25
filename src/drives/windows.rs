@@ -1,10 +1,10 @@
 //! Windows: anybody can look at the drives, but only an administrator can
 //! write to one. So this app starts itself once more with that right. That
-//! copy only opens the stick, hands it over and ends.
+//! copy only opens the stick it was told about, hands it over and ends.
 
 use std::ffi::{OsStr, c_void};
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
@@ -25,10 +25,10 @@ use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
     DISK_GEOMETRY_EX, FSCTL_ALLOW_EXTENDED_DASD_IO, FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME,
     GET_LENGTH_INFORMATION, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_DISK_GET_LENGTH_INFO,
-    IOCTL_DISK_IS_WRITABLE, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_EJECT_MEDIA,
-    IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
-    STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER, STORAGE_PROPERTY_QUERY,
-    StorageDeviceProperty,
+    IOCTL_DISK_IS_WRITABLE, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_CHECK_VERIFY2,
+    IOCTL_STORAGE_EJECT_MEDIA, IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY,
+    PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_DEVICE_NUMBER,
+    STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
 };
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_REJECT_REMOTE_CLIENTS,
@@ -42,7 +42,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-use super::Drive;
+use super::{CHANGED, Drive, Found, still};
 use crate::stick::Stick;
 
 const DISKS: u32 = 64;
@@ -201,12 +201,58 @@ fn volumes() -> Vec<(String, u32)> {
 }
 
 fn disk_of(volume: &str) -> Option<u32> {
+    number_of(&device(volume, false, false, 0).ok()?)
+}
+
+/// The number of the disk that this belongs to. None when it was pulled out.
+fn number_of(file: &File) -> Option<u32> {
     const DISK: u32 = 7;
-    let number: STORAGE_DEVICE_NUMBER = ask(
-        &device(volume, false, false, 0).ok()?,
-        IOCTL_STORAGE_GET_DEVICE_NUMBER,
-    )?;
+    let number: STORAGE_DEVICE_NUMBER = ask(file, IOCTL_STORAGE_GET_DEVICE_NUMBER)?;
     (number.DeviceType == DISK).then_some(number.DeviceNumber)
+}
+
+fn size_of_disk(file: &File) -> u64 {
+    ask::<DISK_GEOMETRY_EX>(file, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX)
+        .map_or(0, |facts| facts.DiskSize as u64)
+}
+
+/// Whether an open disk is this one. The disk itself is asked.
+fn is(file: &File, drive: &Drive) -> bool {
+    number_of(file).is_some_and(|number| number.to_string() == drive.id)
+        && size_of_disk(file) == drive.size
+        && about(file)
+            .is_some_and(|(_, _, name, serial)| (&name, &serial) == (&drive.name, &drive.serial))
+}
+
+/// A second look at the stick, open from before the question for permission
+/// until after it. It needs no rights. Many sticks have no serial number, but
+/// this one stops answering when its stick is pulled out, and two sticks never
+/// have the same number at once.
+pub struct Watch {
+    file: File,
+    /// How often the card in a reader was changed.
+    changes: Option<u32>,
+}
+
+impl Watch {
+    pub fn new(drive: &Drive) -> Result<Self, String> {
+        let path = format!(r"\\.\PhysicalDrive{}", drive.id);
+        let file = device(&path, false, false, 0).map_err(refused)?;
+        let changes = ask(&file, IOCTL_STORAGE_CHECK_VERIFY2);
+        let watch = Self { file, changes };
+        watch.same(drive, &watch.file)?;
+        Ok(watch)
+    }
+
+    /// Whether the stick was there all the time and is the one that is open.
+    fn same(&self, drive: &Drive, open: &File) -> Result<(), String> {
+        let changes: Option<u32> = ask(&self.file, IOCTL_STORAGE_CHECK_VERIFY2);
+        if is(&self.file, drive) && changes == self.changes && is(open, drive) {
+            Ok(())
+        } else {
+            Err(CHANGED.into())
+        }
+    }
 }
 
 pub fn list() -> Result<Vec<Drive>, String> {
@@ -231,8 +277,7 @@ pub fn list() -> Result<Vec<Drive>, String> {
         if !(removable || [BusTypeUsb, BusTypeSd, BusTypeMmc].contains(&bus)) {
             continue;
         }
-        let size = ask::<DISK_GEOMETRY_EX>(&file, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX)
-            .map_or(0, |facts| facts.DiskSize as u64);
+        let size = size_of_disk(&file);
         let holds =
             letters
                 .iter()
@@ -245,6 +290,7 @@ pub fn list() -> Result<Vec<Drive>, String> {
             id: number.to_string(),
             name,
             serial,
+            session: String::new(),
             size,
             holds: holds.collect(),
             read_only: false,
@@ -272,55 +318,65 @@ fn label(letter: char) -> Option<String> {
     (found != 0 && end > 0).then(|| String::from_utf16_lossy(&name[..end]))
 }
 
-/// Locks everything on the disk and opens it. Needs an administrator.
-fn take(drive: &Drive, write: bool) -> Result<(File, Vec<File>), String> {
-    let mut hold = Vec::new();
-    let number: u32 = drive.id.parse().map_err(|_| "This is not a drive.")?;
-    if write {
-        for (path, _) in volumes().into_iter().filter(|(_, disk)| *disk == number) {
-            let volume = device(&path, true, true, 0).map_err(refused)?;
-            control(&volume, FSCTL_ALLOW_EXTENDED_DASD_IO);
-            // Explorer and virus scanners let go after a moment.
-            let locked = (0..40).any(|_| {
-                control(&volume, FSCTL_LOCK_VOLUME) || {
-                    std::thread::sleep(Duration::from_millis(100));
-                    false
-                }
-            });
-            if !locked {
-                return Err(
-                    "The stick is in use. Close the files and windows that use it, then try again."
-                        .into(),
-                );
-            }
-            control(&volume, FSCTL_DISMOUNT_VOLUME);
-            hold.push(volume);
-        }
-    }
-    let path = format!(r"\\.\PhysicalDrive{number}");
-    let file = device(
-        &path,
+fn physical(drive: &Drive, write: bool) -> std::io::Result<File> {
+    device(
+        &format!(r"\\.\PhysicalDrive{}", drive.id),
         true,
         write,
         FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH,
     )
-    .map_err(refused)?;
-    if write && !control(&file, IOCTL_DISK_IS_WRITABLE) {
+}
+
+/// Locks everything that is on an open disk.
+fn lock(drive: &Drive, file: &File) -> Result<Vec<File>, String> {
+    let mut hold = Vec::new();
+    for (path, _) in volumes()
+        .into_iter()
+        .filter(|(_, disk)| disk.to_string() == drive.id)
+    {
+        let volume = device(&path, true, true, 0).map_err(refused)?;
+        control(&volume, FSCTL_ALLOW_EXTENDED_DASD_IO);
+        // Explorer and virus scanners let go after a moment.
+        let locked = (0..40).any(|_| {
+            control(&volume, FSCTL_LOCK_VOLUME) || {
+                std::thread::sleep(Duration::from_millis(100));
+                false
+            }
+        });
+        if !locked {
+            return Err(
+                "The stick is in use. Close the files and windows that use it, then try again."
+                    .into(),
+            );
+        }
+        control(&volume, FSCTL_DISMOUNT_VOLUME);
+        hold.push(volume);
+    }
+    if !control(file, IOCTL_DISK_IS_WRITABLE) {
         return Err("The stick is locked. Look for a small switch on its side.".into());
     }
-    Ok((file, hold))
+    Ok(hold)
 }
 
 fn refused(error: std::io::Error) -> String {
     format!("Windows did not open the stick ({error}).")
 }
 
-pub fn open(drive: &Drive, write: bool) -> Result<Stick, String> {
-    let (file, hold) = match take(drive, write) {
+pub fn open(found: &Found, write: bool) -> Result<Stick, String> {
+    let drive = &found.drive;
+    let (file, hold) = match physical(drive, write) {
         // This app was started by an administrator.
-        Ok(open) => open,
-        Err(_) => borrow(drive, write)?,
+        Ok(file) => {
+            found.watch.same(drive, &file)?;
+            let hold = if write { lock(drive, &file)? } else { vec![] };
+            (file, hold)
+        }
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => borrow(drive, write)?,
+        Err(error) => return Err(refused(error)),
     };
+    // Sticks can be swapped while the question for permission is there.
+    found.watch.same(drive, &file)?;
+    still(drive)?;
     let length: GET_LENGTH_INFORMATION =
         ask(&file, IOCTL_DISK_GET_LENGTH_INFO).ok_or("The size of the stick is not known.")?;
     Ok(Stick {
@@ -328,6 +384,19 @@ pub fn open(drive: &Drive, write: bool) -> Result<Stick, String> {
         size: length.Length as u64,
         _hold: hold,
     })
+}
+
+/// What the helper has to know about the stick. The texts are written as
+/// numbers, because a stick can have anything in its name.
+fn told(drive: &Drive) -> String {
+    let safe = |text: &str| {
+        text.bytes().fold(String::from("x"), |mut safe, byte| {
+            safe += &format!("{byte:02x}");
+            safe
+        })
+    };
+    let (name, serial) = (safe(&drive.name), safe(&drive.serial));
+    format!("{} {} {name} {serial}", drive.id, drive.size)
 }
 
 /// Starts the helper and takes what it opened.
@@ -365,9 +434,9 @@ fn borrow(drive: &Drive, write: bool) -> Result<(File, Vec<File>), String> {
     // SAFETY: only returns a number.
     let own = unsafe { GetCurrentProcessId() };
     let words = format!(
-        "--open {} {} {own} {name}",
-        drive.id,
-        if write { "write" } else { "read" }
+        "--open {} {own} {name} {}",
+        if write { "write" } else { "read" },
+        told(drive)
     );
     let (verb, app, words) = (wide("runas"), wide(app), wide(words));
     // SAFETY: all text ends with a zero and lives until the call is over.
@@ -433,10 +502,11 @@ fn borrow(drive: &Drive, write: bool) -> Result<(File, Vec<File>), String> {
 /// The copy with the rights of an administrator: opens the stick, gives it to
 /// the one who asked, and ends.
 pub fn helper(words: &[String]) {
-    let [id, mode, asker, pipe] = words else {
+    let [mode, asker, pipe, stick @ ..] = words else {
         return;
     };
-    let answer = open_for(id, mode == "write", asker).unwrap_or_else(|problem| problem);
+    let answer =
+        open_for(&stick.join(" "), mode == "write", asker).unwrap_or_else(|problem| problem);
     if pipe.starts_with(r"\\.\pipe\bootwiz-")
         && let Ok(mut pipe) = OpenOptions::new().write(true).open(pipe)
     {
@@ -444,14 +514,19 @@ pub fn helper(words: &[String]) {
     }
 }
 
-fn open_for(id: &str, write: bool, asker: &str) -> Result<String, String> {
+fn open_for(stick: &str, write: bool, asker: &str) -> Result<String, String> {
     // Only what the list offers can be opened, never the disk of the system.
+    // Without the size, the name and the serial number nothing is the same.
     let drive = super::list()?
         .into_iter()
-        .find(|drive| drive.id == id)
-        .ok_or("The stick is gone. Plug it in and choose it again.")?;
+        .find(|drive| told(drive) == stick)
+        .ok_or(CHANGED)?;
     let asker: u32 = asker.parse().map_err(|_| "Nobody asked.")?;
-    let (file, hold) = take(&drive, write)?;
+    let file = physical(&drive, write).map_err(refused)?;
+    if !is(&file, &drive) {
+        return Err(CHANGED.into());
+    }
+    let hold = if write { lock(&drive, &file)? } else { vec![] };
     let mut answer = String::from("open");
     // SAFETY: the result is checked, and closed at the end.
     let asker = unsafe {
@@ -501,4 +576,30 @@ pub fn finish(drive: &Drive) -> bool {
                 && control(&volume, FSCTL_DISMOUNT_VOLUME)
                 && control(&volume, IOCTL_STORAGE_EJECT_MEDIA)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing is opened here, because no disk is asked for in full.
+    #[test]
+    fn the_helper_wants_to_know_the_whole_stick() {
+        let mut drive = Drive {
+            id: "1".into(),
+            name: "A \"b\" --open".into(),
+            serial: String::new(),
+            session: String::new(),
+            size: 8,
+            holds: vec![],
+            read_only: false,
+        };
+        let one = told(&drive);
+        assert_eq!(one, "1 8 x4120226222202d2d6f70656e x");
+        drive.serial = "7".into();
+        assert_ne!(told(&drive), one);
+        for less in ["", "0", "1", "1 8", "1 8 x"] {
+            assert!(open_for(less, true, "0").is_err(), "{less}");
+        }
+    }
 }
