@@ -234,6 +234,14 @@ impl Read for Zstd {
                 if read > 0 || buffer.is_empty() {
                     return Ok(read);
                 }
+                // The library reads this number but does not look at it.
+                let promised = frame.decoder.get_checksum_from_data();
+                if promised.is_some() && promised != frame.decoder.get_calculated_checksum() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "the checksum is different",
+                    ));
+                }
                 self.file = self.now.take().map(|frame| frame.into_inner());
             }
             let Some(mut file) = self.file.take() else {
@@ -372,4 +380,35 @@ fn xz_size(file: &File, len: u64) -> Option<u64> {
     }
     // Several files behind each other have several lists.
     (packed + list_len + 24 == len).then_some(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn file(bytes: &[u8]) -> tempfile::NamedTempFile {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(bytes).unwrap();
+        file
+    }
+
+    #[test]
+    fn a_damaged_zstd_image_is_noticed() {
+        use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+        let image: Vec<u8> = (0..300_000_u32).map(|at| (at / 7) as u8).collect();
+        let mut packed = compress_to_vec(&image[..], CompressionLevel::Uncompressed);
+        let read = |packed: &[u8]| {
+            let mut out = Vec::new();
+            unpack(file(packed).as_file(), Some(Pack::Zstd))
+                .unwrap()
+                .read_to_end(&mut out)
+                .map(|_| out)
+        };
+        // Two parts after each other are one image.
+        let two = [&packed[..], &packed].concat();
+        assert!(read(&two).unwrap() == [&image[..], &image].concat());
+        packed[200_000] ^= 1;
+        assert!(read(&packed).unwrap_err().to_string().contains("checksum"));
+    }
 }
