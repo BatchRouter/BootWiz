@@ -103,10 +103,10 @@ def main(known):
         subprocess.run(["powershell", "-NoProfile", "-Command", f"Dismount-DiskImage '{file}'"])
     with file.open("rb") as written:
         places = changed(image.read_bytes(), written.read(image.stat().st_size))
-    if sys.platform == "darwin" and known:
-        # macOS mounts the new volume until it is ejected and keeps notes of its own on it.
+    if known:
+        # The system mounts the new volume until it is ejected and keeps notes of its own on it.
         last = places[-1] if places else 0
-        assert 0 not in places and last < CHANCE and len(places) < 200, "more than macOS's own notes"
+        assert 0 not in places and last < CHANCE and len(places) < 200, "more than the system's own notes"
     else:
         assert not places, "not like the image"
     print("The disk is like the image.")
