@@ -19,7 +19,7 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Storage::FileSystem::{
     BusTypeUsb, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_NO_BUFFERING, FILE_FLAG_WRITE_THROUGH,
     FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
-    GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND,
+    GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND, SECURITY_IDENTIFICATION,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
@@ -509,7 +509,11 @@ pub fn helper(words: &[String]) {
     let answer =
         open_for(&stick.join(" "), mode == "write", asker).unwrap_or_else(|problem| problem);
     if pipe.starts_with(r"\\.\pipe\bootwiz-")
-        && let Ok(mut pipe) = OpenOptions::new().write(true).open(pipe)
+        && let Ok(mut pipe) = OpenOptions::new()
+            .write(true)
+            // The other side may see who this is, but not act as it.
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(pipe)
     {
         let _ = pipe.write_all(answer.as_bytes());
     }
