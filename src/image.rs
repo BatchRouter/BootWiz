@@ -87,7 +87,7 @@ pub fn open(path: &Path) -> Result<Image, String> {
         form: Form::Unknown,
         pack,
         len,
-        size: size.map(|size| size.next_multiple_of(crate::layout::SECTOR)),
+        size: size.and_then(|size| size.checked_next_multiple_of(crate::layout::SECTOR)),
         title: title(&head),
     };
     let disc = head.get(32769..32774) == Some(b"CD001") || head.get(32769..32774) == Some(b"BEA01");
@@ -152,7 +152,7 @@ fn title(head: &[u8]) -> Option<String> {
     if head.get(32769..32774) != Some(b"CD001") {
         return None;
     }
-    let name = String::from_utf8_lossy(&head[32808..32840])
+    let name = String::from_utf8_lossy(head.get(32808..32840)?)
         .trim_end_matches([' ', '\0'])
         .replace('_', " ");
     Some(name).filter(|name| !name.trim().is_empty())
@@ -379,7 +379,7 @@ fn xz_size(file: &File, len: u64) -> Option<u64> {
         size = size.checked_add(number()?)?;
     }
     // Several files behind each other have several lists.
-    (packed + list_len + 24 == len).then_some(size)
+    (packed.checked_add(list_len + 24)? == len).then_some(size)
 }
 
 #[cfg(test)]
@@ -391,6 +391,14 @@ mod tests {
         let mut file = tempfile::NamedTempFile::new().unwrap();
         file.write_all(bytes).unwrap();
         file
+    }
+
+    #[test]
+    fn a_disc_image_that_ends_early_is_no_problem() {
+        let mut bytes = vec![0; 32_800];
+        bytes[32769..32774].copy_from_slice(b"CD001");
+        let image = open(file(&bytes).path()).unwrap();
+        assert!(matches!(image.form, Form::Disc) && image.title.is_none());
     }
 
     #[test]
