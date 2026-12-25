@@ -4,6 +4,8 @@
 
 ## Install
 
+This is the first version. It has been tried on Linux with files in place of sticks, and a Windows 11 stick made that way starts the Windows setup in a virtual computer. Writing on Windows and macOS has not been tried with a real stick yet, so use a stick without anything you need.
+
 Linux and macOS, in a terminal:
 
 ```sh
