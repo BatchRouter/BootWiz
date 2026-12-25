@@ -102,6 +102,31 @@ fn write_at(file: &File, mut bytes: &[u8], mut at: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// Waits until everything is on the stick.
+fn sync(file: &File) -> io::Result<()> {
+    let result = file.sync_all();
+    #[cfg(target_os = "macos")]
+    if let Err(error) = &result {
+        use rustix::fs::{FileType, fstat, fsync};
+        use rustix::io::Errno;
+        use rustix::ioctl::{NoArg, Opcode, ioctl, opcode};
+        /// DKIOCSYNCHRONIZECACHE from sys/disk.h.
+        const EMPTY_CACHE: Opcode = opcode::none(b'd', 22);
+        let unknown = [Errno::NOTTY, Errno::NOTSUP, Errno::INVAL];
+        if Errno::from_io_error(error).is_some_and(|error| unknown.contains(&error)) {
+            // The way for files is not there for a raw disk, which has its own.
+            fsync(file)?;
+            let kind = FileType::from_raw_mode(fstat(file)?.st_mode);
+            if matches!(kind, FileType::CharacterDevice | FileType::BlockDevice) {
+                // SAFETY: this one takes and gives nothing.
+                unsafe { ioctl(file, NoArg::<EMPTY_CACHE>::new())? };
+            }
+            return Ok(());
+        }
+    }
+    result
+}
+
 fn trouble(what: &str, at: u64, error: &io::Error) -> String {
     format!(
         "{what} the stick failed at {} MB ({error}). It may be loose or worn out.",
@@ -148,9 +173,7 @@ impl Stick {
         control.start(size.unwrap_or(0));
         self.wipe()?;
         let sums = self.pour(from, size, control)?;
-        self.file
-            .sync_all()
-            .map_err(|error| trouble("Writing", 0, &error))?;
+        sync(&self.file).map_err(|error| trouble("Writing", 0, &error))?;
         if check {
             self.check(&sums, control)?;
         }
@@ -222,9 +245,7 @@ impl Stick {
             if size.is_some_and(|size| size.next_multiple_of(SECTOR) != at) {
                 return Err("The image is not as long as it should be. Choose it again.".into());
             }
-            self.file
-                .sync_all()
-                .map_err(|error| trouble("Writing", at, &error))?;
+            sync(&self.file).map_err(|error| trouble("Writing", at, &error))?;
             write_at(&self.file, &buffer[..len], 0)
                 .map_err(|error| trouble("Writing", 0, &error))?;
             Ok(sums)
@@ -322,9 +343,7 @@ impl Stick {
         self.mark(&places, id, control)?;
         self.look(&places, step, id, control)?;
         self.wipe()?;
-        self.file
-            .sync_all()
-            .map_err(|error| trouble("Writing", 0, &error))
+        sync(&self.file).map_err(|error| trouble("Writing", 0, &error))
     }
 
     fn mark(&self, places: &[u64], id: u64, control: &Control) -> Result<(), String> {
@@ -337,9 +356,7 @@ impl Stick {
             write_at(&self.file, part, *at).map_err(|error| trouble("Writing", *at, &error))?;
             control.go(part.len())?;
         }
-        self.file
-            .sync_all()
-            .map_err(|error| trouble("Writing", 0, &error))
+        sync(&self.file).map_err(|error| trouble("Writing", 0, &error))
     }
 
     fn look(&self, places: &[u64], step: u64, id: u64, control: &Control) -> Result<(), String> {
