@@ -1,0 +1,59 @@
+name: Product website
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check guide
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check local assets and release links
+        env:
+          PRODUCT: ${{ github.event.repository.name }}
+        run: |
+          cd site
+          test -s index.html
+          test -s assets/product.css
+          test -s assets/Inter-LICENSE.txt
+          test -s assets/wiz-inter.woff2
+          test -s assets/write.png
+          grep -Fq "/bootwiz-windows-x64.zip" index.html
+          grep -Fq "/SHA256SUMS" index.html
+          grep -Fq "https://batchrouter.github.io/$PRODUCT/" index.html
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: site
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy guide
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
