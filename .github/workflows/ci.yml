@@ -54,3 +54,8 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+      - name: Empty and write a disk that is made of a file
+        if: runner.os != 'Linux'
+        timeout-minutes: 10
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tests/real-disk.py

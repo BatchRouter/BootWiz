@@ -17,9 +17,10 @@ use windows_sys::Win32::Foundation::{
     INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    BusTypeUsb, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_NO_BUFFERING, FILE_FLAG_WRITE_THROUGH,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose,
-    GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND, SECURITY_IDENTIFICATION,
+    BusTypeFileBackedVirtual, BusTypeUsb, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_NO_BUFFERING,
+    FILE_FLAG_WRITE_THROUGH, FILE_SHARE_READ, FILE_SHARE_WRITE, FindFirstVolumeW, FindNextVolumeW,
+    FindVolumeClose, GetLogicalDrives, GetVolumeInformationW, PIPE_ACCESS_INBOUND,
+    SECURITY_IDENTIFICATION,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
@@ -328,7 +329,9 @@ pub fn list() -> Result<Vec<Drive>, String> {
             continue;
         };
         // A card in a reader is removable. Memory that is built in is not.
-        if !(removable || bus == BusTypeUsb) {
+        // The tests use a disk that is made of a file.
+        let made_of_a_file = cfg!(test) && bus == BusTypeFileBackedVirtual;
+        if !(removable || bus == BusTypeUsb || made_of_a_file) {
             continue;
         }
         let size = size_of_disk(&file);
@@ -629,12 +632,15 @@ fn open_for(stick: &str, write: bool, asker: &str) -> Result<String, String> {
     Ok(answer)
 }
 
+/// Windows keeps the old partitions in mind until it is asked to look again.
+/// Says whether the stick is still there.
+pub fn look_again(drive: &Drive) -> bool {
+    let file = device(&format!(r"\\.\PhysicalDrive{}", drive.id), false, false, 0);
+    file.map(|file| control(&file, IOCTL_DISK_UPDATE_PROPERTIES))
+        .is_ok()
+}
+
 pub fn finish(drive: &Drive) -> bool {
-    let Ok(file) = device(&format!(r"\\.\PhysicalDrive{}", drive.id), false, false, 0) else {
-        return true;
-    };
-    control(&file, IOCTL_DISK_UPDATE_PROPERTIES);
-    drop(file);
     std::thread::sleep(Duration::from_secs(2));
     // A volume with a letter can be ejected without special rights.
     let number = drive.id.parse().ok();

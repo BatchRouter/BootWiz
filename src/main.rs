@@ -44,10 +44,13 @@ fn main() {
 }
 
 fn window(image: Option<PathBuf>) {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/bootwiz.png"))
+        .unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
             .with_app_id("com.batchrouter.BootWiz")
             .with_title(NAME)
+            .with_icon(icon)
             .with_resizable(true)
             .with_drag_and_drop(true)
             .with_inner_size([760.0, 680.0])
