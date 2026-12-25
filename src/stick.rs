@@ -179,6 +179,8 @@ impl Stick {
             let _ = empty.send(Buffer::new());
         }
         std::thread::scope(|scope| {
+            // Gone as soon as this ends. The thread would wait for it forever.
+            let empty = empty;
             // Reading goes on while the stick writes.
             scope.spawn(move || {
                 while let Ok(mut buffer) = free.recv() {
@@ -510,6 +512,59 @@ mod tests {
         read_exact_at(&small.file, &mut start, 0).unwrap();
         assert_eq!(start, [9; 4096]);
         assert!(write(None).unwrap_err().contains("larger"));
+    }
+
+    /// Writes an image that is much longer than what waits in memory, and says
+    /// what went wrong. Fails when that never ends.
+    fn wrong(stick: Stick, image: impl Read + Send + 'static, stop: bool) -> String {
+        let control = std::sync::Arc::new(Control::default());
+        let (send, answer) = mpsc::channel();
+        let same = control.clone();
+        std::thread::spawn(move || {
+            send.send(stick.write(Box::new(image.take(100 * MIB)), None, true, &same))
+        });
+        if stop {
+            // Somebody chooses Stop because nothing seems to happen.
+            std::thread::sleep(Duration::from_secs(1));
+            control.stop.store(true, Relaxed);
+        }
+        let said = answer.recv_timeout(Duration::from_secs(30));
+        said.expect("it never ended").unwrap_err()
+    }
+
+    #[test]
+    fn an_image_that_turns_out_too_large_ends() {
+        // Which thread is first is luck, so it has to go well many times.
+        for _ in 0..20 {
+            assert!(wrong(stick(5 * MIB), io::repeat(7), false).contains("larger"));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stick_that_is_pulled_out_ends_the_work() {
+        use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+        /// Takes away the right to write as soon as the image is read.
+        struct PulledOut(File);
+        impl Read for PulledOut {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                fcntl_add_seals(&self.0, SealFlags::WRITE)?;
+                buffer.fill(3);
+                Ok(buffer.len())
+            }
+        }
+        for stop in [false, true] {
+            let flags = MemfdFlags::ALLOW_SEALING;
+            let file = File::from(memfd_create("stick", flags).unwrap());
+            file.set_len(200 * MIB).unwrap();
+            let image = PulledOut(file.try_clone().unwrap());
+            let one = Stick {
+                file,
+                size: 200 * MIB,
+                _hold: vec![],
+            };
+            assert!(wrong(one, image, stop).contains("Writing the stick failed"));
+        }
     }
 
     #[test]

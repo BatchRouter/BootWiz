@@ -156,6 +156,47 @@ fn a_stick_that_is_gone_is_told() {
     assert!(result.unwrap_err().contains("gone"));
 }
 
+/// Asks the window to close and says whether it did.
+fn closes(window: &mut Window) -> bool {
+    let mut input = RawInput::default();
+    let viewport = input.viewports.entry(input.viewport_id).or_default();
+    viewport.events.push(egui::ViewportEvent::Close);
+    let mut commands = Vec::new();
+    for input in [input, RawInput::default()] {
+        window.writer.poll();
+        let output = window
+            .context
+            .run_ui(input, |_| window.writer.guard_close());
+        commands.extend(
+            output
+                .viewport_output
+                .into_values()
+                .flat_map(|view| view.commands),
+        );
+    }
+    // Nothing has to be sent when the system may close it at once.
+    commands.contains(&egui::ViewportCommand::Close) || commands.is_empty()
+}
+
+#[test]
+fn after_an_error_the_window_closes() {
+    let mut window = window(&disk());
+    window.writer.working = vec![Working {
+        drive: stick("a", 8 << 30),
+        control: Arc::default(),
+        asking: Arc::default(),
+        speed: Speed::default(),
+        result: None,
+    }];
+    assert!(!closes(&mut window));
+    let failed = Message::Done(0, Err("It is loose.".into()));
+    window.writer.send.send(failed).unwrap();
+    // The question from before is answered by the end of the work.
+    assert!(closes(&mut window));
+    window.writer.closing = false;
+    assert!(closes(&mut window));
+}
+
 #[test]
 fn every_page_can_be_drawn() {
     let mut window = window(&[]);
