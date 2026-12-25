@@ -64,7 +64,7 @@ For a Windows image you can choose to
 - keep Windows from encrypting the disk by itself
 - use the language and keyboard of this computer.
 
-BootWiz writes these answers in a file called `autounattend.xml` on the stick. All are off until you turn them on. The first one also accepts the license terms of Microsoft. Microsoft does not support Windows 11 on computers that miss its requirements, and such a computer may not get all updates.
+BootWiz writes these answers in a file called `autounattend.xml` on the stick. All are off until you turn them on. The first one also accepts the license terms of Microsoft. The account is an administrator and has no password until Windows asks for one, at the latest when you sign in for the second time. Microsoft does not support Windows 11 on computers that miss its requirements, and such a computer may not get all updates.
 
 ### Checks
 

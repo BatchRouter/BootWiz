@@ -131,7 +131,8 @@ impl Answers {
                  <Password><Value></Value><PlainText>true</PlainText></Password>\
                  </LocalAccount></LocalAccounts></UserAccounts>\n"
             );
-            // There is no password on the stick. Windows asks for a new one.
+            // There is no password on the stick. This runs when somebody signs in
+            // for the first time and makes Windows ask for a new one at the next.
             let ask = escape(&format!(
                 "net user \"{}\" /logonpasswordchg:yes",
                 self.account.trim()

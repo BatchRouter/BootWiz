@@ -251,10 +251,8 @@ impl Writer {
                     if let Some(problem) = answers.problem() {
                         parts::warning(ui, problem);
                     } else if !answers.account.trim().is_empty() {
-                        ui.label(
-                            parts::muted(ui, "Windows asks for a password at the first start.")
-                                .small(),
-                        );
+                        let text = "It can change everything on the computer and has no password at first. Windows asks for one when you sign in, at the latest the second time.";
+                        ui.add(egui::Label::new(parts::muted(ui, text).small()).wrap());
                     }
                 },
             );
