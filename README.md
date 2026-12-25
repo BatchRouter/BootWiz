@@ -33,7 +33,7 @@ Compare a file with [SHA256SUMS](https://github.com/BatchRouter/BootWiz/releases
 
 ## Quick start
 
-![BootWiz with a Linux image and a USB stick](docs/write.png)
+![BootWiz with a Linux image and a USB stick](site/assets/write.png)
 
 1. Drop an image on the window, or choose one.
 2. Choose the stick. BootWiz never chooses one for you.
@@ -64,7 +64,7 @@ For a Windows image you can choose to
 - keep Windows from encrypting the disk by itself
 - use the language and keyboard of this computer.
 
-BootWiz writes these answers in a file called `autounattend.xml` on the stick. All are off until you turn them on. Microsoft does not support Windows 11 on computers that miss its requirements, and such a computer may not get all updates.
+BootWiz writes these answers in a file called `autounattend.xml` on the stick. All are off until you turn them on. The first one also accepts the license terms of Microsoft. Microsoft does not support Windows 11 on computers that miss its requirements, and such a computer may not get all updates.
 
 ### Checks
 

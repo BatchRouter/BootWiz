@@ -222,6 +222,10 @@ impl Writer {
                         &mut answers.old_computers,
                         "Allow computers without TPM 2.0, Secure Boot or 4 GB of memory",
                     );
+                    if answers.old_computers {
+                        let text = "This also accepts Microsoft's license terms.";
+                        ui.label(parts::muted(ui, text).small());
+                    }
                     checkbox(ui, &mut answers.quiet, "Say no to the privacy questions");
                     checkbox(
                         ui,

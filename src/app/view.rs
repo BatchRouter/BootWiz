@@ -133,7 +133,7 @@ impl Writer {
     fn question(&mut self, context: &egui::Context) {
         let drives = self.chosen_drives();
         let (mut yes, mut no) = (false, false);
-        let modal = egui::Modal::new("bootwiz-erase".into()).show(context, |ui| {
+        let modal = dialog(context, "bootwiz-erase").show(context, |ui| {
             ui.set_width(400.0);
             let title = match drives.as_slice() {
                 [one] => format!("Erase {}?", one.name),
@@ -174,7 +174,7 @@ impl Writer {
         if !self.closing || !self.is_working() {
             return;
         }
-        let modal = egui::Modal::new("bootwiz-close".into()).show(context, |ui| {
+        let modal = dialog(context, "bootwiz-close").show(context, |ui| {
             ui.set_width(380.0);
             parts::heading(ui, "Stop and close?");
             ui.add_space(4.0);
@@ -198,4 +198,9 @@ impl Writer {
             self.closing = false;
         }
     }
+}
+
+fn dialog(context: &egui::Context, id: &'static str) -> egui::Modal {
+    egui::Modal::new(id.into())
+        .frame(egui::Frame::popup(&context.global_style()).inner_margin(egui::Margin::same(18)))
 }
