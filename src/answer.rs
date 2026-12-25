@@ -2,10 +2,7 @@
 //! Windows looks for it at the top of the stick. Which settings there are is
 //! described at learn.microsoft.com/windows-hardware/customize/desktop/unattend
 
-use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answers {
     /// Install on computers that Windows 11 calls too old.
     pub old_computers: bool,

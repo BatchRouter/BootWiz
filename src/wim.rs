@@ -98,8 +98,10 @@ pub fn about(wim: &Content, image: &File) -> Result<About, String> {
     let open = open(wim, image)?;
     let bytes = piece(wim, image, open.text)?;
     let wide: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .as_chunks()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .collect();
     let text = String::from_utf16_lossy(&wide);
     let mut about = About::default();
@@ -136,10 +138,12 @@ pub fn split(wim: &Content, image: &File, most: u64) -> Result<Vec<Content>, Str
     let list = piece(wim, image, open.list)?;
     let text = piece(wim, image, open.text)?;
     let entries: Vec<(Place, &[u8])> = list
-        .chunks_exact(ENTRY)
+        .as_chunks::<ENTRY>()
+        .0
+        .iter()
         .map(|entry| {
             Place::read(entry, 0)
-                .map(|place| (place, entry))
+                .map(|place| (place, &entry[..]))
                 .ok_or_else(bad)
         })
         .collect::<Result<_, _>>()?;
@@ -211,12 +215,6 @@ pub fn split(wim: &Content, image: &File, most: u64) -> Result<Vec<Content>, Str
             Ok(content)
         })
         .collect()
-}
-
-/// Whether the file starts like this format.
-pub fn is(file: &File) -> bool {
-    let mut magic = [0; 8];
-    read_at(file, &mut magic, 0).is_ok_and(|read| read == 8) && &magic == b"MSWIM\0\0\0"
 }
 
 #[cfg(test)]

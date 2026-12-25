@@ -293,7 +293,7 @@ pub fn open(drive: &Drive, write: bool) -> Result<Stick, String> {
     Ok(Stick {
         file,
         size,
-        hold: Vec::new(),
+        _hold: Vec::new(),
     })
 }
 

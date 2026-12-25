@@ -19,7 +19,7 @@ pub struct Stick {
     pub file: File,
     pub size: u64,
     /// Keeps the system away from the stick until this is gone.
-    pub hold: Vec<File>,
+    pub _hold: Vec<File>,
 }
 
 /// What the window and the work tell each other.
@@ -372,13 +372,13 @@ impl Stick {
 
 /// Every 8 bytes say where they belong, mixed so that no two look alike.
 fn number(part: &mut [u8], at: u64, id: u64) {
-    for (word, bytes) in part.chunks_exact_mut(8).enumerate() {
+    for (word, bytes) in part.as_chunks_mut().0.iter_mut().enumerate() {
         let value = if word == 0 {
             at ^ id
         } else {
             (at + word as u64 * 8).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ id
         };
-        bytes.copy_from_slice(&value.to_le_bytes());
+        *bytes = value.to_le_bytes();
     }
 }
 
@@ -415,7 +415,7 @@ mod tests {
         Stick {
             file,
             size,
-            hold: vec![],
+            _hold: vec![],
         }
     }
 

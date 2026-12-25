@@ -274,7 +274,7 @@ mod tests {
             Stick {
                 file: open,
                 size,
-                hold: vec![],
+                _hold: vec![],
             },
         )
     }

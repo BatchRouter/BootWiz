@@ -326,7 +326,7 @@ pub fn open(drive: &Drive, write: bool) -> Result<Stick, String> {
     Ok(Stick {
         file,
         size: length.Length as u64,
-        hold,
+        _hold: hold,
     })
 }
 

@@ -152,7 +152,7 @@ pub fn open(drive: &Drive, write: bool) -> Result<Stick, String> {
     }
     let _ = helper.wait();
     match file {
-        Some(file) => Ok(Stick { file, size: drive.size, hold: Vec::new() }),
+        Some(file) => Ok(Stick { file, size: drive.size, _hold: Vec::new() }),
         None if said.contains("not permitted") => Err(
             "macOS did not allow it. Open System Settings, Privacy & Security, Files and Folders, and allow Removable Volumes."
                 .into(),
