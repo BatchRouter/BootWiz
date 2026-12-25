@@ -1,0 +1,233 @@
+name: Release
+
+# Every change builds and checks all files of a release. A version tag on main
+# also publishes them.
+on:
+  pull_request:
+    branches: [dev, test, main]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootwiz-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: stable
+  # The ExeWiz kit that packs the .ewz file, pinned by the release's digest.
+  EXEWIZ_URL: https://github.com/BatchRouter/ExeWiz/releases/download/v0.5.1/ExeWiz-0.5.1-linux-x64.tar.gz
+  EXEWIZ_SHA256: d89ccaf3c4ce8f83b382f46fc315fcf27bf950ad2a00bf07ad5f885f22b5f989
+
+jobs:
+  build:
+    name: Files for ${{ matrix.system }} ${{ matrix.kind }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest systems that still get updates, so the program runs on newer ones.
+          - { system: linux, kind: x64, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { system: linux, kind: arm64, runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { system: macos, kind: apple-silicon, runner: macos-15, target: aarch64-apple-darwin }
+          - { system: macos, kind: intel, runner: macos-15-intel, target: x86_64-apple-darwin }
+          - { system: windows, kind: x64, runner: windows-2022, target: x86_64-pc-windows-msvc }
+          - { system: windows, kind: arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    env:
+      KIND: ${{ matrix.kind }}
+      TARGET: ${{ matrix.target }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Linux build and test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            libxkbcommon-x11-0 rpm squashfs-tools zsync fuse3 desktop-file-utils xvfb xauth xdotool python3-gi
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target "$TARGET"
+
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "The tag $GITHUB_REF_NAME is not version $version."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          # The program then needs no separate Visual C++ runtime.
+          if [[ "$RUNNER_OS" == Windows ]]; then export RUSTFLAGS='-C target-feature=+crt-static'; fi
+          cargo build --locked --release --target "$TARGET"
+
+      - name: Collect the licenses
+        run: python3 -B packaging/notices.py "$TARGET" target/documents || python -B packaging/notices.py "$TARGET" target/documents
+
+      - name: Make the Linux files
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/package.sh "$VERSION" "$KIND" "target/$TARGET/release/bootwiz" target/documents dist
+
+      - name: Check the Linux files
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/test.sh "$VERSION" "$KIND" dist
+
+      - name: Make the macOS files
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/package.sh "$VERSION" "$KIND" "target/$TARGET/release/bootwiz" target/documents dist
+
+      - name: Check the macOS files
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/test.sh "$VERSION" "$KIND" dist
+
+      - name: Make the Windows files
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $compiler = & ./packaging/windows/install-compiler.ps1 -Destination "$env:RUNNER_TEMP/inno"
+          ./packaging/windows/package.ps1 -Version $env:VERSION -Architecture $env:KIND -Program "target/$env:TARGET/release/bootwiz.exe" -Documents target/documents -Output dist -Compiler $compiler
+
+      - name: Check the Windows files
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/windows/test.ps1 -Version $env:VERSION -Architecture $env:KIND -Files dist
+
+      - name: Keep the files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootwiz-${{ matrix.system }}-${{ matrix.kind }}
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  universal:
+    name: One disk image for every Mac
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bootwiz-macos-*
+          path: dist
+          merge-multiple: true
+
+      - name: Make and check the disk image
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          bash packaging/macos/package.sh "$version" universal dist
+          bash packaging/macos/test.sh "$version" universal dist
+
+      - name: Keep the disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootwiz-universal
+          path: dist/bootwiz-macos-universal.dmg
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Verify the release files
+    needs: [build, universal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      list: ${{ steps.list.outputs.sha256 }}
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bootwiz-*
+          path: dist
+          merge-multiple: true
+
+      - name: Get the pinned ExeWiz kit
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 300 -o "$RUNNER_TEMP/exewiz.tar.gz" "$EXEWIZ_URL"
+          echo "$EXEWIZ_SHA256  $RUNNER_TEMP/exewiz.tar.gz" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/exewiz"
+          tar -xzf "$RUNNER_TEMP/exewiz.tar.gz" -C "$RUNNER_TEMP/exewiz"
+
+      - name: Make BootWiz-Setup.ewz and check every file
+        run: python3 -B packaging/files.py dist --ewiz "$RUNNER_TEMP/exewiz/ewiz"
+
+      - name: Remember the list of checksums
+        id: list
+        run: echo "sha256=$(sha256sum dist/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the whole release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish the release
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag must be on main
+        run: git merge-base --is-ancestor HEAD origin/main
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+
+      - name: Publish the checked files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIST: ${{ needs.verify.outputs.list }}
+        run: |
+          echo "$LIST  dist/SHA256SUMS" | sha256sum --check --strict
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+          # A draft gets all files first, because a published release cannot change.
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "BootWiz $GITHUB_REF_NAME" \
+            --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md" dist/*
+          gh release view "$GITHUB_REF_NAME" --json assets \
+            --jq '.assets[] | (.digest | ltrimstr("sha256:")) + "  " + .name' | LC_ALL=C sort > uploaded
+          (cd dist && sha256sum -- *) | LC_ALL=C sort | diff - uploaded
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
