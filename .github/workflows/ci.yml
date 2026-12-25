@@ -55,10 +55,6 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      - name: Let authopen go on without a question
-        if: runner.os == 'macOS'
-        run: sudo security authorizationdb write sys.openfile.readwrite. allow
-
       - name: Empty and write a disk that is made of a file
         if: runner.os != 'Linux'
         timeout-minutes: 10

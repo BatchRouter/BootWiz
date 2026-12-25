@@ -1,7 +1,7 @@
 """Empties and writes a disk that is made of a file, with the calls BootWiz uses for a stick.
 
-For CI on Windows and macOS. It needs administrator rights, and on macOS a system that lets
-`authopen` go on without a question.
+For CI on Windows and macOS. On Windows it needs administrator rights. On macOS the disk belongs
+to the user who attached it, so `authopen` asks nothing.
 """
 
 import os
