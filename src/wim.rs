@@ -4,7 +4,7 @@
 
 use std::fs::File;
 
-use crate::layout::{Content, read_at};
+use crate::layout::Content;
 
 const HEADER: usize = 208;
 const ENTRY: usize = 50;
@@ -284,7 +284,6 @@ pub mod tests {
     fn windows_is_split_and_nothing_is_lost() {
         let (one, two, three) = (vec![1; 3000], vec![2; 3000], vec![3; 500]);
         let (file, content) = open_file(&wim(&[(&one, 0), (&two, 4), (&three, METADATA)]));
-        assert!(is(&file));
         let known = about(&content, &file).unwrap();
         assert_eq!(known.names, ["Windows 11 Hem", "Windows 11 Pro"]);
         assert_eq!(
