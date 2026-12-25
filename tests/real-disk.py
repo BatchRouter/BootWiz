@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 MIB = 1 << 20
+SIZE = 256 * MIB
 
 
 def run(*words, **more):
@@ -29,12 +30,21 @@ def diskpart(folder, *lines):
     run("diskpart", "/s", str(script))
 
 
-def attach(folder):
+def copy(file, image):
+    """An image with a volume that the system knows, and chance bytes where the volume is empty."""
+    with file.open("rb") as old, image.open("wb") as new:
+        new.write(old.read(SIZE))
+        new.seek(SIZE - 60 * MIB)
+        new.write(os.urandom(40 * MIB))
+
+
+def attach(folder, image):
     """The file, and what the system calls the disk that is made of it."""
     if sys.platform == "darwin":
         file = folder / "stick.dmg"
         kind = ("-size", "256m", "-fs", "MS-DOS", "-layout", "MBRSPUD", "-volname", "HOLIDAY")
         run("hdiutil", "create", *kind, str(file))
+        copy(file, image)
         parts = plistlib.loads(output("hdiutil", "attach", "-plist", str(file)))["system-entities"]
         return file, min((part["dev-entry"] for part in parts), key=len).removeprefix("/dev/")
     file = folder / "stick.vhd"
@@ -45,7 +55,10 @@ def attach(folder):
         "create partition primary",
         "format fs=fat32 label=HOLIDAY quick",
         "assign",
+        "detach vdisk",
     )
+    copy(file, image)
+    diskpart(folder, f'select vdisk file="{file}"', "attach vdisk")
     ask = f"(Get-DiskImage -ImagePath '{file}').Number"
     return file, output("powershell", "-NoProfile", "-Command", ask).decode().strip()
 
@@ -53,8 +66,7 @@ def attach(folder):
 def main():
     folder = Path(tempfile.mkdtemp())
     image = folder / "image.img"
-    image.write_bytes(os.urandom(40 * MIB + 512))
-    file, disk = attach(folder)
+    file, disk = attach(folder, image)
     os.environ.update(BOOTWIZ_TEST_DISK=disk, BOOTWIZ_TEST_IMAGE=str(image))
     try:
         run("cargo", "test", "--locked", "a_real_disk", "--", "--ignored", "--nocapture")
@@ -70,7 +82,8 @@ def main():
         attached = plistlib.loads(output("hdiutil", "info", "-plist"))["images"]
         assert not any(Path(one["image-path"]).name == file.name for one in attached), "not ejected"
     else:
-        diskpart(folder, f'select vdisk file="{file}"', "detach vdisk")
+        # An ejected one is detached already.
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Dismount-DiskImage '{file}'"])
     with file.open("rb") as written:
         assert written.read(image.stat().st_size) == image.read_bytes(), "not like the image"
     print("The disk is like the image.")

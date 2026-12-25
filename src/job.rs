@@ -507,6 +507,6 @@ mod tests {
             answers: Answers::default(),
             check: true,
         };
-        println!("can be pulled out: {}", run(job, &drive));
+        assert!(run(job, &drive), "it says that the disk was not ejected");
     }
 }
