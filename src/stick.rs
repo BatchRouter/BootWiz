@@ -147,7 +147,7 @@ impl Stick {
         control.checking.store(false, Relaxed);
         control.start(size.unwrap_or(0));
         self.wipe()?;
-        let sums = self.pour(from, control)?;
+        let sums = self.pour(from, size, control)?;
         self.file
             .sync_all()
             .map_err(|error| trouble("Writing", 0, &error))?;
@@ -171,6 +171,7 @@ impl Stick {
     fn pour(
         &self,
         mut from: Box<dyn Read + Send>,
+        size: Option<u64>,
         control: &Control,
     ) -> Result<Vec<(usize, Sum)>, String> {
         let (full, ready) = mpsc::sync_channel::<io::Result<(Buffer, usize)>>(4);
@@ -217,6 +218,10 @@ impl Stick {
                 control.go(len)?;
             }
             let (buffer, len) = first.ok_or("The image is empty.")?;
+            // The file can have changed since it was chosen.
+            if size.is_some_and(|size| size.next_multiple_of(SECTOR) != at) {
+                return Err("The image is not as long as it should be. Choose it again.".into());
+            }
             self.file
                 .sync_all()
                 .map_err(|error| trouble("Writing", at, &error))?;
@@ -452,6 +457,22 @@ mod tests {
     }
 
     #[test]
+    fn an_image_with_another_length_is_not_ready() {
+        for (size, len) in [(20 * MIB, 5 * MIB), (5 * MIB, 9 * MIB)] {
+            let one = stick(32 * MIB);
+            let image = Box::new(io::repeat(5).take(len));
+            let said = one
+                .write(image, Some(size), true, &Control::default())
+                .unwrap_err();
+            assert!(said.contains("not as long"), "{said}");
+            // And it does not look finished.
+            let mut start = [1; 4096];
+            read_exact_at(&one.file, &mut start, 0).unwrap();
+            assert_eq!(start, [0; 4096]);
+        }
+    }
+
+    #[test]
     fn a_stick_that_was_not_finished_looks_empty() {
         /// Fails after some of it, like a damaged download.
         struct Broken(usize);
@@ -571,7 +592,11 @@ mod tests {
     fn a_stick_that_forgets_is_found() {
         let one = stick(16 * MIB);
         let sums = one
-            .pour(Box::new(Cursor::new(image(2 * CHUNK))), &Control::default())
+            .pour(
+                Box::new(Cursor::new(image(2 * CHUNK))),
+                None,
+                &Control::default(),
+            )
             .unwrap();
         one.check(&sums, &Control::default()).unwrap();
         write_at(&one.file, &[1], 5 * MIB).unwrap();
