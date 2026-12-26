@@ -3,7 +3,10 @@ Copyright (c) BootWiz contributors
 
 BootWiz is a BatchRouter project. https://batchrouter.com
 
-It uses the shared Wiz UI library from CoreWiz.
+It uses the shared Wiz UI library from DesignWiz.
+https://github.com/BatchRouter/DesignWiz
+
+It uses small shared helpers from CoreWiz.
 https://github.com/BatchRouter/CoreWiz
 
 Windows is a trademark of Microsoft. BootWiz is not made or approved by

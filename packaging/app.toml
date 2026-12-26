@@ -4,7 +4,7 @@ name = "BootWiz"
 id = "com.batchrouter.BootWiz"
 publisher = "BatchRouter <hello@batchrouter.com>"
 publisher-url = "https://batchrouter.com"
-git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/CopyWiz"]
+git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz", "BatchRouter/CopyWiz"]
 summary = "Write disk images to USB sticks and memory cards"
 description = """
 BootWiz writes Linux, Windows and Raspberry Pi images to USB sticks and
