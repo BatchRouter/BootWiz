@@ -1,0 +1,21 @@
+name: Product website
+
+# BuildWiz builds, checks and publishes the website in site/. Only main publishes.
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  website:
+    uses: BatchRouter/BuildWiz/.github/workflows/pages.yml@0f4976d430ca4a06e64aadc8c05f3f84d5b96c9b
+    permissions:
+      contents: read
+      pages: write # Only main publishes.
+      id-token: write
+    with:
+      check: .github/check-website.sh
