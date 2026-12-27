@@ -122,7 +122,7 @@ The tests also compare with other programs, such as `fsck.fat`, `mtools` and `ge
 
 ## The Wiz family
 
-[DiskWiz](https://github.com/BatchRouter/DiskWiz) manages the disks and partitions of your computer. [StartWiz](https://batchrouter.github.io/StartWiz/) shows all Wiz tools and installs several in one go. The window's design comes from [CoreWiz](https://batchrouter.github.io/CoreWiz/). [BatchRouter](https://batchrouter.com) makes them.
+[DiskWiz](https://github.com/BatchRouter/DiskWiz) manages the disks and partitions of your computer. [StartWiz](https://batchrouter.github.io/StartWiz/) shows all Wiz tools and installs several in one go. The window's design comes from [DesignWiz](https://batchrouter.github.io/DesignWiz/). [BatchRouter](https://batchrouter.com) makes them.
 
 ## License
 

@@ -126,15 +126,7 @@ fn ended(ui: &mut Ui, task: Task, name: &str, result: &Result<bool, String>) {
 
 /// Opens a folder in the file manager of the system.
 fn show_folder(folder: &std::path::Path) {
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    if let Ok(mut child) = std::process::Command::new(program).arg(folder).spawn() {
-        // Nobody else waits for it to end.
-        std::thread::spawn(move || child.wait());
-    }
+    let folder = folder.to_path_buf();
+    // It can take seconds, for a share that is away for example.
+    std::thread::spawn(move || wiz_base::reveal::folder(&folder));
 }
