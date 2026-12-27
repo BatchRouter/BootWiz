@@ -171,6 +171,8 @@ impl Stick {
         }
         control.checking.store(false, Relaxed);
         control.start(size.unwrap_or(0));
+        // Stop may have been pressed while waiting for permission or preparing the image.
+        control.go(0)?;
         self.wipe()?;
         let sums = self.pour(from, size, control)?;
         sync(&self.file).map_err(|error| trouble("Writing", 0, &error))?;
@@ -342,6 +344,7 @@ impl Stick {
         let id = u64::from(crate::layout::new_id());
         self.mark(&places, id, control)?;
         self.look(&places, step, id, control)?;
+        control.go(0)?;
         self.wipe()?;
         sync(&self.file).map_err(|error| trouble("Writing", 0, &error))
     }
@@ -351,6 +354,7 @@ impl Stick {
         control.start(places.len() as u64 * MIB);
         let mut buffer = Buffer::new();
         let part = &mut buffer[..MIB as usize];
+        control.go(0)?;
         for at in places {
             number(part, *at, id);
             write_at(&self.file, part, *at).map_err(|error| trouble("Writing", *at, &error))?;
@@ -447,6 +451,30 @@ mod tests {
         (0..len)
             .map(|at| (at / 7) as u8 ^ (at / 5000) as u8)
             .collect()
+    }
+
+    #[test]
+    fn stopping_before_the_first_write_keeps_the_stick_intact() {
+        let control = Control {
+            stop: true.into(),
+            ..Default::default()
+        };
+        let one = stick(8 * MIB);
+        let untouched = || {
+            for at in [0, one.size - 4096] {
+                let mut bytes = [0; 4096];
+                read_exact_at(&one.file, &mut bytes, at).unwrap();
+                assert!(bytes.iter().all(|&byte| byte == 9));
+            }
+        };
+        let image = Box::new(io::repeat(5).take(MIB));
+        assert_eq!(
+            one.write(image, Some(MIB), true, &control).unwrap_err(),
+            STOPPED
+        );
+        untouched();
+        assert_eq!(one.test(false, &control).unwrap_err(), STOPPED);
+        untouched();
     }
 
     #[test]
