@@ -1,7 +1,7 @@
-//! The frame of the window: the header, the page and the last question.
+//! The frame of the window: the header, the page and the questions.
 
 use eframe::egui::{self, Align, Frame, Key, Layout, Margin, Modifiers, Ui, vec2};
-use wiz_ui::{Button, Header, Icon, motion};
+use wiz_ui::{Button, Dialog, Header, Icon, Notice, motion};
 
 use super::{Task, Writer, parts};
 
@@ -62,7 +62,7 @@ impl Writer {
                             Frame::new().inner_margin(margin).show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 8.0;
                                 if let Some(problem) = &self.problem {
-                                    parts::warning(ui, problem);
+                                    Notice::warning(problem).show(ui);
                                 }
                                 if working {
                                     self.working_page(ui)
@@ -132,15 +132,12 @@ impl Writer {
     /// Says by name what will be gone.
     fn question(&mut self, context: &egui::Context) {
         let drives = self.chosen_drives();
-        let (mut yes, mut no) = (false, false);
-        let modal = dialog(context, "bootwiz-erase").show(context, |ui| {
-            ui.set_width(400.0);
-            let title = match drives.as_slice() {
-                [one] => format!("Erase {}?", one.called()),
-                many => format!("Erase {} sticks?", many.len()),
-            };
-            parts::heading(ui, &title);
-            ui.add_space(6.0);
+        let title = match drives.as_slice() {
+            [one] => format!("Erase {}?", one.called()),
+            many => format!("Erase {} sticks?", many.len()),
+        };
+        let dialog = Dialog::new(&title, "").yes("Erase and go on").width(400.0);
+        let answer = dialog.icon(Icon::Trash).danger().show_with(context, |ui| {
             for drive in &drives {
                 let size = wiz_ui::transfer::size(drive.size);
                 let (name, place, on_it) = (drive.called(), drive.place(), drive.on_it());
@@ -149,20 +146,15 @@ impl Writer {
             }
             ui.add_space(4.0);
             ui.add(egui::Label::new(parts::muted(ui, "This cannot be undone.")).wrap());
-            ui.add_space(14.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                yes = ui
-                    .add(Button::primary(Icon::Trash, "Erase and go on"))
-                    .clicked();
-                no = ui.add(Button::secondary(Icon::Close, "Cancel")).clicked();
-            });
         });
-        if yes {
-            if let Some(job) = self.job() {
-                self.begin(job);
+        match answer {
+            Some(true) => {
+                if let Some(job) = self.job() {
+                    self.begin(job);
+                }
             }
-        } else if no || modal.should_close() {
-            self.asking = false;
+            Some(false) => self.asking = false,
+            None => {}
         }
     }
 
@@ -170,33 +162,12 @@ impl Writer {
         if !self.closing || !self.is_working() {
             return;
         }
-        let modal = dialog(context, "bootwiz-close").show(context, |ui| {
-            ui.set_width(380.0);
-            parts::heading(ui, "Stop and close?");
-            ui.add_space(4.0);
-            ui.add(
-                egui::Label::new(parts::muted(
-                    ui,
-                    "The stick is not finished yet and will be empty.",
-                ))
-                .wrap(),
-            );
-            ui.add_space(14.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(Button::primary(Icon::Stop, "Stop")).clicked() {
-                    self.stop();
-                }
-                ui.add(Button::secondary(Icon::Play, "Go on")).clicked()
-            })
-            .inner
-        });
-        if modal.inner || modal.should_close() {
-            self.closing = false;
+        let text = "The stick is not finished yet and will be empty.";
+        let dialog = Dialog::new("Stop and close?", text).yes("Stop").no("Go on");
+        match dialog.icon(Icon::Stop).danger().show(context) {
+            Some(true) => self.stop(),
+            Some(false) => self.closing = false,
+            None => {}
         }
     }
-}
-
-fn dialog(context: &egui::Context, id: &'static str) -> egui::Modal {
-    egui::Modal::new(id.into())
-        .frame(egui::Frame::popup(&context.global_style()).inner_margin(egui::Margin::same(18)))
 }

@@ -1,7 +1,7 @@
 //! Small pieces the pages share.
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Sense, Ui, UiBuilder, pos2, vec2};
-use wiz_ui::{Icon, fonts, icons};
+use wiz_ui::fonts;
 
 pub fn muted(ui: &Ui, text: impl Into<String>) -> RichText {
     RichText::new(text).color(wiz_ui::palette(ui.ctx()).muted)
@@ -18,15 +18,6 @@ pub fn heading(ui: &mut Ui, text: &str) {
 /// One line, cut when there is not room for it. Pointing at it shows it all.
 pub fn one_line(ui: &mut Ui, text: RichText) -> egui::Response {
     ui.add(egui::Label::new(text).truncate())
-}
-
-/// A sentence somebody should read.
-pub fn warning(ui: &mut Ui, text: &str) {
-    let accent = wiz_ui::palette(ui.ctx()).accent;
-    ui.horizontal(|ui| {
-        icons::show(ui, Icon::Warning, 14.0, accent);
-        ui.add(egui::Label::new(text).wrap());
-    });
 }
 
 /// A row of buttons in the middle. The width of the buttons is only known
