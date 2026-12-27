@@ -7,7 +7,7 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 use wiz_ui::settings::settings_card;
-use wiz_ui::{Button, Icon, checkbox, icons, radio_value, transfer};
+use wiz_ui::{Button, Empty, Icon, Notice, card, checkbox, icons, radio_value, transfer};
 
 use super::{Task, Writer, parts};
 use crate::drives::Drive;
@@ -56,7 +56,7 @@ impl Writer {
             .to_string_lossy()
             .into_owned();
         let mut other = false;
-        card(ui, |ui| {
+        card(ui, None, |ui| {
             ui.horizontal(|ui| {
                 icons::show(ui, Icon::File, 28.0, palette.accent);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -69,7 +69,7 @@ impl Writer {
                 });
             });
             if let Some(warning) = warning {
-                parts::warning(ui, warning);
+                Notice::warning(warning).show(ui);
             }
             self.sum_line(ui);
         });
@@ -80,7 +80,6 @@ impl Writer {
 
     /// Whether the download is complete, in one line.
     fn sum_line(&mut self, ui: &mut Ui) {
-        let palette = wiz_ui::palette(ui.ctx());
         if self.sum.running {
             let (done, total) = (
                 self.sum.control.done.load(Relaxed),
@@ -94,62 +93,36 @@ impl Writer {
         }
         match (self.matches(), &self.sum.found) {
             (Some(true), _) => {
-                ui.horizontal(|ui| {
-                    icons::show(ui, Icon::Check, 14.0, palette.accent);
-                    ui.label("The download is complete and unchanged.");
-                });
+                Notice::success("The download is complete and unchanged.").show(ui);
             }
             (Some(false), _) => {
-                parts::warning(
-                    ui,
-                    "The checksum is different. The download is damaged or somebody changed it.",
-                );
+                let text =
+                    "The checksum is different. The download is damaged or somebody changed it.";
+                Notice::warning(text).show(ui);
             }
-            (None, Some(Err(problem))) => parts::warning(ui, problem),
+            (None, Some(Err(problem))) => {
+                Notice::warning(problem).show(ui);
+            }
             _ => {}
         }
     }
 
     fn no_image(&mut self, ui: &mut Ui) {
-        let palette = wiz_ui::palette(ui.ctx());
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 230.0), Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Choose an image"));
-        let over = response.hovered() || response.has_focus();
-        let line = Stroke::new(1.5_f32, if over { palette.accent } else { palette.line });
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(12),
-            palette.surface,
-            line,
-            StrokeKind::Inside,
-        );
-        let mut inside = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect.shrink(20.0))
-                .layout(Layout::top_down(Align::Center)),
-        );
-        inside.style_mut().interaction.selectable_labels = false;
-        inside.add_space(18.0);
         if self.opening {
-            inside.spinner();
-            inside.add_space(10.0);
-            inside.label("Looking at the image");
+            let empty = Empty::new(Icon::Drive, "Looking at the image", "");
+            empty.loading().show(ui);
             return;
         }
-        icons::show(&mut inside, Icon::Drive, 40.0, palette.accent);
-        inside.add_space(10.0);
-        parts::heading(&mut inside, "Drop an image here");
-        inside.add_space(2.0);
         let text =
             "Windows, Linux, Raspberry Pi or a copy of another stick. Packed files are fine.";
-        inside.add(egui::Label::new(parts::muted(&inside, text)).wrap());
-        inside.add_space(12.0);
-        if inside
-            .add(Button::primary(Icon::Folder, "Choose an image"))
-            .clicked()
-            || response.clicked()
-        {
+        let empty = Empty::new(Icon::Drive, "Drop an image here", text)
+            .main_button("Choose an image")
+            .takes_files();
+        // A click beside the button chooses too.
+        let place = ui.scope_builder(UiBuilder::new().sense(Sense::CLICK), |ui| {
+            empty.show(ui).is_some_and(|button| button.clicked())
+        });
+        if place.inner || place.response.clicked() {
             self.pick();
         }
     }
@@ -161,11 +134,12 @@ impl Writer {
         };
         ui.label(parts::strong(ui, title));
         if let Some(problem) = &self.drive_problem {
-            return parts::warning(ui, problem);
+            Notice::warning(problem).show(ui);
+            return;
         }
         let offered: Vec<Drive> = self.offered().cloned().collect();
         if offered.is_empty() {
-            card(ui, |ui| {
+            card(ui, None, |ui| {
                 ui.horizontal(|ui| {
                     if !self.looked {
                         ui.spinner();
@@ -249,7 +223,7 @@ impl Writer {
                         WidgetInfo::labeled(WidgetType::TextEdit, true, "Name of the account")
                     });
                     if let Some(problem) = answers.problem() {
-                        parts::warning(ui, problem);
+                        Notice::warning(problem).show(ui);
                     } else if !answers.account.trim().is_empty() {
                         let text = "It can change everything on the computer and has no password at first. Windows asks for one when you sign in, at the latest the second time.";
                         ui.add(egui::Label::new(parts::muted(ui, text).small()).wrap());
@@ -336,19 +310,6 @@ impl Writer {
             radio_value(ui, &mut self.whole, true, "Every part, can take hours");
         });
     }
-}
-
-fn card(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
-    let palette = wiz_ui::palette(ui.ctx());
-    egui::Frame::new()
-        .fill(palette.surface)
-        .stroke(Stroke::new(1.0_f32, palette.line))
-        .corner_radius(CornerRadius::same(9))
-        .inner_margin(14)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            contents(ui);
-        });
 }
 
 /// What an image is, in words.
