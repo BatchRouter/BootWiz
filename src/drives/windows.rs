@@ -306,6 +306,38 @@ impl Watch {
     }
 }
 
+// Some readers can block a geometry request for minutes. Keep at most one
+// outstanding request per physical disk. Never use a late result on a later
+// scan, since that disk number might already belong to another device.
+type Probe = std::sync::Mutex<Option<std::thread::JoinHandle<()>>>;
+
+fn probe<T: Send + 'static>(
+    slot: &Probe,
+    timeout: Duration,
+    read: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let mut previous = slot.lock().ok()?;
+    if previous.as_ref().is_some_and(|job| !job.is_finished()) {
+        return None;
+    }
+    let (send, receive) = std::sync::mpsc::channel();
+    let job = std::thread::Builder::new()
+        .spawn(move || {
+            let _ = send.send(read());
+        })
+        .ok()?;
+    match receive.recv_timeout(timeout) {
+        Ok(value) => {
+            *previous = None;
+            Some(value)
+        }
+        Err(_) => {
+            *previous = Some(job);
+            None
+        }
+    }
+}
+
 pub fn list() -> Result<Vec<Drive>, String> {
     let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     let needed = disk_of(&format!(r"\\.\{system}"))
@@ -334,7 +366,20 @@ pub fn list() -> Result<Vec<Drive>, String> {
         if !(removable || bus == BusTypeUsb || made_of_a_file) {
             continue;
         }
-        let size = size_of_disk(&file);
+        static PROBES: [Probe; DISKS as usize] = [const { Probe::new(None) }; DISKS as usize];
+        let Some((file, size)) = probe(
+            &PROBES[number as usize],
+            Duration::from_secs(2),
+            move || {
+                let size = size_of_disk(&file);
+                (file, size)
+            },
+        ) else {
+            continue;
+        };
+        if size == 0 {
+            continue;
+        }
         let named: Vec<(char, u32)> = letters
             .iter()
             .filter(|(_, (disk, _))| *disk == number)
@@ -658,6 +703,23 @@ pub fn finish(drive: &Drive) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_reader_does_not_block_or_supply_a_later_scan() {
+        let first = Probe::new(None);
+        let other = Probe::new(None);
+        let (send, wait) = std::sync::mpsc::channel();
+        let limit = Duration::from_secs(2);
+        assert_eq!(
+            probe(&first, Duration::ZERO, move || wait.recv().unwrap()),
+            None
+        );
+        assert_eq!(probe(&first, limit, || 2), None);
+        assert_eq!(probe(&other, limit, || 3), Some(3));
+        send.send(1).unwrap();
+        first.lock().unwrap().take().unwrap().join().unwrap();
+        assert_eq!(probe(&first, limit, || 4), Some(4));
+    }
 
     /// Nothing is opened here, because no disk is asked for in full.
     #[test]
