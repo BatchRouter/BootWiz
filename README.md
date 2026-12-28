@@ -95,6 +95,8 @@ Choose more than one stick to write the same image to all of them at once.
 
 ## Build from source
 
+Keep `wiz-ui` and the Linux `winit` patch on the same DesignWiz revision. Check the user interface with a disposable image before testing any write to removable media.
+
 You need a current stable Rust, 1.92 or later.
 
 ```sh
