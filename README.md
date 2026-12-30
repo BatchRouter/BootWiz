@@ -33,6 +33,8 @@ Both commands install BootWiz for your account only, and need no administrator r
 
 Compare a file with [SHA256SUMS](https://github.com/BatchRouter/BootWiz/releases/latest/download/SHA256SUMS) before you open it. The programs are not signed by Microsoft or Apple, so Windows SmartScreen and macOS can warn about a file you downloaded with a browser. On Linux you need glibc 2.35 or later, OpenGL and UDisks2, which most desktops have.
 
+[BootWiz website](https://batchrouter.github.io/BootWiz/) · [BootWiz manual](https://batchrouter.github.io/DocWiz/bootwiz/)
+
 ## Quick start
 
 ![BootWiz with a Linux image and a USB stick](site/assets/write.png)
@@ -43,6 +45,8 @@ Compare a file with [SHA256SUMS](https://github.com/BatchRouter/BootWiz/releases
 4. Give your password if the system asks. When it says that the stick is ready, pull it out.
 
 **Everything on the stick is erased.** Copy what you want to keep first.
+
+If the drive list becomes unavailable, wait for it to return, then select the destination again. Opening a different image cancels any pending erase confirmation. Check the image and destination before pressing **Write** again.
 
 ## Features
 
@@ -82,6 +86,8 @@ BootWiz writes these answers in a file called `autounattend.xml` on the stick. A
 | Empty | Makes the stick empty, as exFAT or FAT32, with a name |
 | Save | Saves a stick to an `.img` or `.img.gz` file. The stick is not changed |
 | Test | Writes and reads the stick to find fakes that say they are larger than they are, and worn out ones. The stick is empty afterwards |
+
+If you change the selected stick, task or amount to copy while the file dialog is open, choose **Save as** again. The earlier request is canceled.
 
 ### Several sticks
 
@@ -124,7 +130,7 @@ The tests also compare with other programs, such as `fsck.fat`, `mtools` and `ge
 
 ## The Wiz family
 
-[DiskWiz](https://github.com/BatchRouter/DiskWiz) manages the disks and partitions of your computer. [StartWiz](https://batchrouter.github.io/StartWiz/) shows all Wiz tools and installs several in one go. The window's design comes from [DesignWiz](https://batchrouter.github.io/DesignWiz/). [BatchRouter](https://batchrouter.com) makes them.
+[DiskWiz](https://github.com/BatchRouter/DiskWiz) inspects disks read-only and helps you plan partitions. Browse the [StartWiz catalog](https://batchrouter.github.io/StartWiz/) or install several apps with [StoreWiz](https://batchrouter.github.io/StoreWiz/). The window's design comes from [DesignWiz](https://batchrouter.github.io/DesignWiz/). [BatchRouter](https://batchrouter.com) makes them.
 
 ## License
 
