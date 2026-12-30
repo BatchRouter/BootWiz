@@ -123,6 +123,80 @@ fn nothing_is_chosen_or_erased_by_itself() {
 }
 
 #[test]
+fn an_inventory_error_cancels_confirmation_and_requires_a_new_selection() {
+    let mut window = window(&disk());
+    let drives = window.writer.drives.clone();
+    window.writer.picked.insert("/none/a".into());
+    window.writer.go();
+    assert!(window.writer.asking);
+
+    window
+        .writer
+        .send
+        .send(Message::Drives(Err("Drive service unavailable".into())))
+        .unwrap();
+    window.both();
+    assert!(!window.writer.asking);
+    assert!(window.writer.picked.is_empty());
+    assert!(window.writer.chosen_drives().is_empty());
+    assert!(window.writer.drive_problem.is_some());
+    window.writer.go();
+    assert!(!window.writer.asking && window.writer.working.is_empty());
+
+    // Even the same drive list cannot tell us what happened during the outage.
+    window.drives(drives);
+    assert!(window.writer.drive_problem.is_none());
+    assert!(window.writer.missing().is_some());
+    window.writer.picked.insert("/none/a".into());
+    window.writer.go();
+    assert!(window.writer.asking && window.writer.working.is_empty());
+}
+
+#[test]
+fn dropping_an_image_cannot_reuse_an_erase_confirmation() {
+    let mut window = window(&disk());
+    window.writer.task = Task::Empty;
+    window.writer.picked.insert("/none/a".into());
+    window.writer.go();
+    assert!(window.writer.asking);
+
+    let replacement = window.folder.path().join("replacement.img");
+    fs::write(&replacement, disk()).unwrap();
+    window.writer.open(replacement);
+    assert!(!window.writer.asking);
+    window.until("the replacement", |writer| !writer.opening);
+    assert_eq!(window.writer.task, Task::Write);
+    assert!(window.writer.image.is_some());
+    assert!(!window.writer.asking && window.writer.working.is_empty());
+    window.writer.go();
+    assert!(window.writer.asking && window.writer.working.is_empty());
+}
+
+#[test]
+fn a_late_save_dialog_cannot_copy_a_different_stick_or_more_bytes() {
+    let mut window = window(&disk());
+    let source = stick("a", 8 << 30);
+    let output = window.folder.path().join("copy.img");
+    for (task, id, all) in [
+        (Task::Save, "/none/b", false),
+        (Task::Save, "/none/a", true),
+        (Task::Write, "/none/a", false),
+    ] {
+        window.writer.task = task;
+        window.writer.picked = HashSet::from([id.into()]);
+        window.writer.all = all;
+        window
+            .writer
+            .send
+            .send(Message::SaveTo(source.clone(), false, Some(output.clone())))
+            .unwrap();
+        window.both();
+        assert!(window.writer.working.is_empty());
+        assert!(!output.exists());
+    }
+}
+
+#[test]
 fn a_wrong_checksum_stops_it() {
     let mut window = window(&disk());
     window.writer.picked.insert("/none/a".into());

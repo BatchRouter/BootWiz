@@ -58,7 +58,7 @@ enum Message {
     Drives(Result<Vec<Drive>, String>),
     Done(usize, Result<bool, String>),
     Picked(Option<PathBuf>),
-    SaveTo(Option<PathBuf>),
+    SaveTo(Drive, bool, Option<PathBuf>),
 }
 
 pub struct Writer {
@@ -174,6 +174,9 @@ impl Writer {
         if self.is_working() {
             return;
         }
+        // A drop or a delayed file picker can replace the source while the
+        // erase dialog is open, including during another task.
+        self.asking = false;
         self.task = Task::Write;
         self.working.clear();
         self.sum.control.stop.store(true, Relaxed);
@@ -244,7 +247,14 @@ impl Writer {
                             self.picked.retain(|id| !gone.contains(id));
                             (self.drives, self.drive_problem) = (drives, None);
                         }
-                        Err(problem) => self.drive_problem = Some(problem),
+                        Err(problem) => {
+                            // The drive list is hidden on failure. Never keep
+                            // a selection or confirmation from that old list.
+                            self.asking = false;
+                            self.picked.clear();
+                            self.drives.clear();
+                            self.drive_problem = Some(problem);
+                        }
                     }
                 }
                 Message::Done(at, result) => {
@@ -257,9 +267,19 @@ impl Writer {
                     }
                 }
                 Message::Picked(Some(path)) => self.open(path),
-                Message::SaveTo(Some(to)) => self.begin(Job::Save { to, all: self.all }),
+                Message::SaveTo(source, all, Some(to)) => {
+                    // The native dialog can finish after the selection changed.
+                    if self.task != Task::Save || self.is_working() {
+                        continue;
+                    }
+                    if self.all == all && self.chosen_drives() == [source] {
+                        self.begin(Job::Save { to, all });
+                    } else {
+                        self.problem = Some("The stick or copy settings changed. Check them and choose Save as again.".into());
+                    }
+                }
                 Message::Picked(None)
-                | Message::SaveTo(None)
+                | Message::SaveTo(_, _, None)
                 | Message::Opened(..)
                 | Message::Summed(..) => {}
             }
@@ -416,17 +436,16 @@ impl Writer {
     }
 
     fn pick_target(&self) {
-        let name = self
-            .chosen_drives()
-            .first()
-            .map_or("Stick".into(), |drive| {
-                drive.called().replace(['/', '\\'], "-")
-            });
+        let Some(source) = self.chosen_drives().into_iter().next() else {
+            return;
+        };
+        let all = self.all;
+        let name = source.called().replace(['/', '\\'], "-");
         let dialog = rfd::FileDialog::new()
             .set_file_name(format!("{name}.img.gz"))
             .add_filter("Packed image", &["gz"])
             .add_filter("Image", &["img"]);
-        self.dialog(move || Message::SaveTo(dialog.save_file()));
+        self.dialog(move || Message::SaveTo(source, all, dialog.save_file()));
     }
 
     fn dialog(&self, show: impl FnOnce() -> Message + Send + 'static) {
