@@ -4,15 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>BootWiz | Write an image to a USB stick</title>
-  <meta name="description" content="Write Linux, Windows and Raspberry Pi images to USB sticks and memory cards, and check what was written. For Windows, Linux and macOS.">
-  <link rel="canonical" href="https://batchrouter.github.io/BootWiz/">
   <link rel="stylesheet" href="assets/product.css">
+  <!-- wiz:seo -->
+  <title>BootWiz | Create bootable USB drives and SD cards</title>
+  <meta name="description" content="Write Linux and Raspberry Pi images or Windows installer ISOs to USB drives and SD cards. Verify the result on Windows, Linux and macOS.">
+  <link rel="canonical" href="https://batchrouter.github.io/BootWiz/">
+  <meta name="robots" content="max-image-preview:large">
+  <meta property="og:site_name" content="BootWiz">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="BootWiz | Write an image to a USB stick">
-  <meta property="og:description" content="Write Linux, Windows and Raspberry Pi images to USB sticks and memory cards, and check what was written. For Windows, Linux and macOS.">
+  <meta property="og:title" content="BootWiz | Create bootable USB drives and SD cards">
+  <meta property="og:description" content="Write Linux and Raspberry Pi images or Windows installer ISOs to USB drives and SD cards. Verify the result on Windows, Linux and macOS.">
   <meta property="og:url" content="https://batchrouter.github.io/BootWiz/">
   <meta property="og:image" content="https://batchrouter.github.io/BootWiz/assets/write.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="760">
+  <meta property="og:image:height" content="680">
+  <meta property="og:image:alt" content="BootWiz showing a Linux image and the selected USB stick before writing.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="BootWiz | Create bootable USB drives and SD cards">
+  <meta name="twitter:description" content="Write Linux and Raspberry Pi images or Windows installer ISOs to USB drives and SD cards. Verify the result on Windows, Linux and macOS.">
+  <meta name="twitter:image" content="https://batchrouter.github.io/BootWiz/assets/write.png">
+  <meta name="twitter:image:alt" content="BootWiz showing a Linux image and the selected USB stick before writing.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "BootWiz",
+    "description": "Write Linux and Raspberry Pi images or Windows installer ISOs to USB drives and SD cards. Verify the result on Windows, Linux and macOS.",
+    "url": "https://batchrouter.github.io/BootWiz/",
+    "image": "https://batchrouter.github.io/BootWiz/assets/write.png",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": ["Windows", "Linux", "macOS"],
+    "publisher": {
+      "@type": "Organization",
+      "name": "BatchRouter",
+      "url": "https://batchrouter.com/"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": 0
+    }
+  }
+  </script>
+  <!-- /wiz:seo -->
   <link rel="icon" type="image/svg+xml" href="./assets/bootwiz.svg">
   <!-- wiz:assets -->
   <!-- /wiz:assets -->
@@ -25,8 +59,8 @@
       <div class="frame hero-grid">
         <div class="hero-copy">
           <p class="eyebrow">Windows, Linux and macOS</p>
-          <h1 id="page-title">Make a stick that starts</h1>
-          <p>Choose an image and a stick, then press Write. BootWiz reads the stick back afterwards and compares it with the image, so you know before you walk over to the other computer.</p>
+          <h1 id="page-title">Create a bootable USB drive</h1>
+          <p>Choose an image and a USB drive or SD card. Check the destination before you confirm. Writing erases the entire drive. BootWiz reads it back by default to verify the result.</p>
           <div class="actions">
             <a class="button button-primary" href="#install">Install BootWiz</a>
             <a href="https://github.com/BatchRouter/BootWiz/releases/latest">Release notes</a>
@@ -75,7 +109,7 @@
       </section>
       <section class="section" aria-labelledby="more-title">
         <h2 id="more-title">Sticks you already have</h2>
-        <p>Empty a stick, save it to a file, or test it. The test writes and reads the whole stick and finds fakes that say they are larger than they are. The stick is empty afterwards.</p>
+        <p>Empty a stick, save it to a file, or test it. Use the quick or full test to check for a false capacity. Both tests erase the stick.</p>
       </section>
       <section class="section" aria-labelledby="limits-title">
         <h2 id="limits-title">Good to know</h2>
@@ -88,7 +122,7 @@
       <section class="section" aria-labelledby="related-title">
         <h2 id="related-title">Goes well with</h2>
         <ul class="next-grid">
-          <li class="feature-card"><a href="https://batchrouter.github.io/DiskWiz/">DiskWiz</a><p>Manages the disks and partitions of your computer.</p></li>
+          <li class="feature-card"><a href="https://batchrouter.github.io/DiskWiz/">DiskWiz</a><p>Inspect disks read-only and plan GPT partitions.</p></li>
           <li class="feature-card"><a href="https://batchrouter.github.io/HashWiz/">HashWiz</a><p>Checks a download against its checksum.</p></li>
           <li class="feature-card"><a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a><p>Installs Wiz programs on Windows, Linux and macOS.</p></li>
         </ul>
